@@ -84,7 +84,8 @@ var OWNER_JOINT = 'JOINT';
 var SETTING_DEFAULTS = {
   budget_warn_pct: 80,
   budget_over_pct: 100,
-  backup_keep: 30
+  backup_keep: 30,
+  vcb_auto_create: 'FALSE' /* TRUE: mỗi lần đọc mail VCB tự tạo giao dịch; FALSE: chỉ chạy tay taoGiaoDichTuMail() */
 };
 
 var SEED_CATEGORIES = [

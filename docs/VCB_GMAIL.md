@@ -29,5 +29,23 @@ Mỗi email VCB được ghi vào sheet **ImportQueue** (nguyên văn trong cộ
 - `PARSE_ERROR`: không nhận dạng được mẫu, cột `error` ghi lý do.
 
 Mỗi giao dịch chỉ ghi một lần (khóa theo số lệnh giao dịch), dù email đến ở cả 2 hộp thư.
-Bước này **chưa** tạo giao dịch và **chưa** đổi số dư. Ghép với giao dịch nhập tay, chuyển khoản nội bộ, phí ngân hàng
-làm ở bước sau, sau khi bạn xác nhận kết quả đọc.
+Thư chuyển tiếp (tự động hoặc bấm Chuyển tiếp tay) đều đọc được: truy vấn tìm theo địa chỉ `info.vietcombank.com.vn` trong 30 ngày gần nhất.
+
+## Tạo giao dịch từ biên lai
+
+Hàm **taoGiaoDichTuMail** (chạy tay trong Apps Script) biến các dòng `READ` chưa có `tx_id` thành giao dịch. Chạy lại bao nhiêu lần cũng không trừ tiền 2 lần.
+Công tắc tự động: trong sheet `Settings` đặt `vcb_auto_create` = `TRUE` thì mỗi lần đọc mail (mỗi 10 phút) tự tạo giao dịch; mặc định `FALSE`.
+
+Với mỗi biên lai, lần lượt:
+1. Đã có giao dịch mang `bank_ref` = số lệnh (kể cả đã vào thùng rác) → bỏ qua (`result = DUPLICATE`).
+2. Tìm tài khoản nguồn theo `account_no` = Debit Account. Chưa có → giữ `READ`, cột `error` báo thiếu tài khoản.
+3. Có **đúng 1** giao dịch nhập tay trùng (cùng tài khoản, cùng số tiền, tiền ra, chênh ≤ 2 ngày) → ghép vào đó, giữ nguyên phân loại của bạn (`result = MERGED`).
+   Có **từ 2** giao dịch trùng → không tự ghép, cột `error` liệt kê mã giao dịch; xóa bớt rồi chạy lại.
+4. Không có giao dịch nhập tay → tạo mới (`result = CREATED`):
+   - Số tài khoản nhận khớp tài khoản khác trong `Accounts`, hoặc tên người hưởng khớp `bank_holder` của người kia (và người đó có đúng 1 tài khoản ngân hàng) → **Chuyển khoản nội bộ**, trạng thái Đã xác nhận.
+   - Ngược lại → **Chi tiêu**, trạng thái Cần phân loại (danh mục để trống), tiền vẫn trừ khỏi tài khoản nguồn. Người thực hiện = chủ tài khoản.
+5. Phí > 0 → tạo thêm 1 khoản chi danh mục "Phí ngân hàng" (`bank_ref` = số lệnh + `-FEE`).
+
+Thông tin biên lai được lưu đầy đủ: tóm tắt trong `note`, nội dung thư gốc trong `raw`, toàn bộ trường đã tách (số lệnh, tài khoản nguồn / nhận, người chuyển / hưởng, ngân hàng, số tiền, phí, nội dung) trong `TransactionLogs`.
+
+**Trước khi chạy:** nhập đúng **số dư ban đầu** của từng tài khoản VCB, là số dư tại thời điểm TRƯỚC biên lai cũ nhất sẽ được nhập, nếu không số dư hiển thị sẽ sai.

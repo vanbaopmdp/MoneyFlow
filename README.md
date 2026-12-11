@@ -21,6 +21,7 @@ Web App quản lý tài chính gia đình cho 2 thành viên (Vợ và Chồng),
 
 ```
 node tools/test_server.js        # nghiệp vụ + số dư (Google giả lập)
+node tools/test_vcb.js           # đọc biên lai VCB, tạo giao dịch, chống trừ tiền 2 lần
 node tools/build_preview.js      # tạo test/_preview.html (mở bằng trình duyệt để dùng thử)
 python tools/test_ui.py          # giao diện điện thoại (Playwright + Edge), ảnh ở test/ui/
 ```
