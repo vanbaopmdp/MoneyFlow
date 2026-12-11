@@ -32,6 +32,8 @@ a{color:var(--brand);text-decoration:none}
 .iconbtn{width:40px;height:40px;border-radius:12px;display:inline-flex;align-items:center;justify-content:center;color:var(--ink);flex:none}
 .iconbtn:active{background:rgba(0,0,0,.06)}
 .iconbtn svg{width:22px;height:22px}
+.iconbtn.spinning svg{animation:sp .8s linear infinite}
+.iconbtn:disabled{opacity:.6;cursor:default}
 main{padding:4px 12px calc(var(--nav-h) + var(--safe-b) + 24px);max-width:640px;margin:0 auto}
 .bottomnav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);display:flex;
   padding:0 4px var(--safe-b);height:calc(var(--nav-h) + var(--safe-b))}

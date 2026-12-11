@@ -14,7 +14,8 @@ Web App quản lý tài chính gia đình cho 2 thành viên (Vợ và Chồng),
 | `projects/moneyflow/` | Mã đẩy lên Apps Script (clasp rootDir; push vào `main` là GitHub tự deploy, xem [docs/TRIEN_KHAI.md](docs/TRIEN_KHAI.md)) |
 | `projects/moneyflow/*.gs` | Máy chủ: `Config` cấu trúc, `Db` đọc/ghi Sheets, `Ledger` tính số dư (thuần), `Auth` đăng nhập + khóa ngày, `Tx` giao dịch / dashboard / báo cáo, `Manage` tài khoản / danh mục / ngân sách / thành viên / cài đặt, `Backup` sao lưu, `Setup` cài đặt ban đầu, `Api` cổng lệnh |
 | `projects/moneyflow/*.html` | Giao diện: `index` khung, `css`, `js_core` lõi, `js_charts` biểu đồ, `js_pages` màn hình, `js_forms` biểu mẫu |
-| `tools/` | Test và bản xem thử (không đẩy lên) |
+| `assets/` | `favicon.png`: biểu tượng tab của trang (nạp qua `FAVICON_URL`) |
+| `tools/` | Test, bản xem thử, `gmail-token.mjs` (cấp quyền đọc Gmail cho từng hộp thư), `make_favicon.py` (không đẩy lên Apps Script) |
 | `test/` | Kết quả test, ảnh chụp (không đưa vào git) |
 
 ## Kiểm thử trên máy
@@ -22,6 +23,7 @@ Web App quản lý tài chính gia đình cho 2 thành viên (Vợ và Chồng),
 ```
 node tools/test_server.js        # nghiệp vụ + số dư (Google giả lập)
 node tools/test_vcb.js           # đọc biên lai VCB, tạo giao dịch, chống trừ tiền 2 lần
+node tools/test_gmail.js         # đọc riêng 2 hộp thư bằng Gmail API (giả lập), nút tải lại (syncMail)
 node tools/build_preview.js      # tạo test/_preview.html (mở bằng trình duyệt để dùng thử)
 python tools/test_ui.py          # giao diện điện thoại (Playwright + Edge), ảnh ở test/ui/
 ```
@@ -61,4 +63,4 @@ Chạy lại `caiDat` an toàn: chỉ tạo phần còn thiếu, không xóa và
 - Tự động: mỗi ngày 2 giờ sáng, chép file Sheets vào thư mục Drive "MoneyFlow - Sao lưu", giữ 30 bản (đổi ở Cài đặt). Có nút "Sao lưu ngay".
 - Khôi phục: mở bản sao lưu cần dùng → lấy ID file trong đường link → Apps Script → Project Settings → Script Properties → sửa `SS_ID` thành ID đó. Hoặc chép dữ liệu từng sheet từ bản sao lưu về file chính.
 
-Đọc email Vietcombank từ 2 hộp thư: [docs/VCB_GMAIL.md](docs/VCB_GMAIL.md)
+Đọc email Vietcombank riêng từ 2 hộp thư (vanbaopmdp@gmail.com, amilygaming2001@gmail.com) bằng Gmail API; nút tải lại ở Tổng quan đọc lại mail tháng hiện tại: [docs/VCB_GMAIL.md](docs/VCB_GMAIL.md)

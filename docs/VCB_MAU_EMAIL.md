@@ -1,9 +1,8 @@
 # Mẫu email Vietcombank (dùng cho giai đoạn 6)
 
-Email nhận thông báo ngân hàng: hộp thư của Vợ (amilygaming2001@gmail.com).
-Apps Script chạy bằng tài khoản appdesktop nên KHÔNG đọc trực tiếp được hộp thư này.
-Giai đoạn 6 cần chọn 1 trong 2 cách: (a) tạo bộ lọc Gmail tự chuyển tiếp email VCB sang appdesktop,
-hoặc (b) một script nhỏ chạy trong tài khoản của Vợ gửi nội dung về MoneyFlow.
+Email thông báo ngân hàng nằm ở 2 hộp thư: Chồng (vanbaopmdp@gmail.com) và Vợ (amilygaming2001@gmail.com).
+Apps Script chạy bằng tài khoản appdesktop nên không đọc trực tiếp bằng GmailApp được; app đọc riêng từng hộp thư bằng Gmail API
+sau khi chủ hộp thư cấp quyền chỉ đọc một lần. Cách làm: [VCB_GMAIL.md](VCB_GMAIL.md).
 
 ## 1. Biên lai chuyển tiền qua tài khoản (Payment Receipt) – tiền RA
 
