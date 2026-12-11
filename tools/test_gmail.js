@@ -132,6 +132,15 @@ try {
   eq(LIST_QUERIES.map(function (x) { return x.box; }).filter(function (b, i, a) { return a.indexOf(b) === i; }).sort(), [BOX_W, BOX_H].sort(), 'tìm riêng trên từng hộp thư');
   var epochDec1 = Math.floor(ms(2026, 12, 1, 0, 0) / 1000);
   ok(LIST_QUERIES.every(function (x) { return x.q === 'from:info.vietcombank.com.vn after:' + epochDec1; }), 'truy vấn lấy từ 00:00 ngày 1 của tháng hiện tại (giờ Việt Nam): after:' + epochDec1);
+  LIST_QUERIES.length = 0;
+  try { G.docMailVcb(); } catch (e) { /* chỉ cần xem truy vấn */ }
+  ok(LIST_QUERIES.length && LIST_QUERIES.every(function (x) { return x.q === 'from:info.vietcombank.com.vn after:' + epochDec1; }), 'trigger 10 phút cũng chỉ đọc từ ngày 1 tháng hiện tại (không còn 30 ngày)');
+  function startOf(y, mo, d, h, mi) { return Math.floor(G.vcbMonthStart_(new Date(ms(y, mo, d, h, mi))).getTime() / 1000); }
+  eq(startOf(2026, 12, 2, 0, 30), Math.floor(ms(2026, 12, 1, 0, 0) / 1000), 'ngày 2: đọc từ 00:00 ngày 1');
+  eq(startOf(2026, 12, 31, 23, 59), Math.floor(ms(2026, 12, 1, 0, 0) / 1000), 'cuối tháng: vẫn đọc từ 00:00 ngày 1');
+  eq(startOf(2027, 1, 1, 0, 5), Math.floor(ms(2026, 12, 31, 0, 0) / 1000), 'ngày 1/1: đọc thêm ngày 31/12 (không sót mail đến trễ)');
+  eq(startOf(2026, 3, 1, 6, 0), Math.floor(ms(2026, 2, 28, 0, 0) / 1000), 'ngày 1/3: đọc thêm ngày cuối tháng 2');
+  eq([G.vcbDmy_('2026-12-02 17:31'), G.vcbDmy_('2026-12-02'), G.vcbDmy_('')], ['02/12/2026 17:31', '02/12/2026', ''], 'đổi ngày sang dd/MM/yyyy');
   ok(mock.FETCH.calls.every(function (c) { return /^Bearer AT-/.test(c.headers.Authorization || '') || /oauth2/.test(c.url); }), 'mọi lệnh gọi Gmail đều kèm token');
   ok(mock.FETCH.calls.some(function (c) { return /pageToken=2/.test(c.url); }), 'đọc hết các trang kết quả');
   eq([r.new_mails, r.created, r.merged], [4, 4, 0], '4 email mới → tạo 4 giao dịch');
@@ -174,6 +183,22 @@ try {
   r = sync();
   eq([r.connected, r.errors.length], [2, 0], 'cấp lại quyền: đọc lại được cả 2');
   ok(queue().some(function (x) { return x.fingerprint === 'VCB:2002'; }), 'thư hộp thư Vợ được lưu sau khi cấp lại quyền');
+
+  sec('5b. Mail đã đọc rồi bị xóa khỏi Gmail: dữ liệu không bị xóa');
+  function snap() {
+    return JSON.stringify([queue().map(function (x) { return [x.id, x.fingerprint, x.tx_id, x.result]; }),
+      txs().map(function (t) { return [t.id, t.amount, t.deleted, t.category_id, t.status]; })]);
+  }
+  var beforeDel = snap(), nTx = txs().length, nQ = queue().length;
+  ok(nQ > 0 && nTx > 0, 'đã có thư và giao dịch trước khi xóa mail');
+  var savedBoxes = { h: MAILBOX[BOX_H].slice(), w: MAILBOX[BOX_W].slice() };
+  MAILBOX[BOX_H] = []; MAILBOX[BOX_W] = []; /* xóa hết mail VCB trong cả 2 hộp thư */
+  r = sync();
+  eq([r.connected, r.errors.length], [2, 0], 'đọc lại bình thường khi hộp thư trống');
+  eq(snap(), beforeDel, 'ImportQueue và giao dịch giữ nguyên (không xóa, không sửa) khi mail biến mất');
+  MAILBOX[BOX_H] = savedBoxes.h; MAILBOX[BOX_W] = savedBoxes.w;
+  r = sync();
+  eq([queue().length, txs().length], [nQ, nTx], 'mail xuất hiện lại cũng không tạo trùng');
 
   sec('6. Token dán nhầm tài khoản bị chặn');
   PROFILE_OVERRIDE[BOX_W] = BOX_H;
