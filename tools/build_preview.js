@@ -8,7 +8,7 @@ var path = require('path');
 var ROOT = path.join(__dirname, '..');
 var SRC = path.join(ROOT, 'projects', 'moneyflow');
 var OUT = path.join(ROOT, 'test');
-var SERVER_FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
+var SERVER_FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Plan.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
 
 /* Apps Script làm hỏng mã có hai dấu gạch chéo liền nhau trong thẻ script → chặn ngay khi build. */
 var htmlFiles = fs.readdirSync(SRC).filter(function (f) { return /\.html$/.test(f); });

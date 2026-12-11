@@ -52,6 +52,13 @@ var SCHEMA = {
     cols: ['id', 'name', 'member_id', 'category_id', 'amount', 'active', 'created_at', 'updated_at'],
     num: ['amount'], bool: ['active']
   },
+  /* Dự định mua theo tháng. Sheet tự tạo khi dùng lần đầu (auto), không cần chạy lại caiDat. */
+  Plans: {
+    prefix: 'PLN', auto: true,
+    cols: ['id', 'month', 'name', 'qty', 'unit_price', 'category_id', 'member_id', 'note', 'status', 'tx_id',
+      'created_by', 'created_at', 'updated_at'],
+    num: ['qty', 'unit_price'], bool: []
+  },
   Settings: {
     prefix: '',
     cols: ['key', 'value', 'updated_by', 'updated_at'],
@@ -82,7 +89,8 @@ var ENUM = {
   catKind: { INCOME: 'Thu nhập', EXPENSE: 'Chi tiêu' },
   scope: { PERSONAL: 'Cá nhân', FAMILY: 'Gia đình' },
   source: { MANUAL: 'Nhập tay', VCB_NOTI: 'VCB thông báo', VCB_EMAIL: 'VCB email' },
-  status: { CONFIRMED: 'Đã xác nhận', NEEDS_REVIEW: 'Cần phân loại' }
+  status: { CONFIRMED: 'Đã xác nhận', NEEDS_REVIEW: 'Cần phân loại' },
+  planStatus: { TODO: 'Chưa mua', BOUGHT: 'Đã mua' }
 };
 
 /* Chủ sở hữu tài khoản dùng chung. */
@@ -107,6 +115,7 @@ var LIMITS = {
   maxAmount: 1000000000000,  /* 1.000 tỷ */
   maxText: 500,
   maxNote: 2000,
+  maxQty: 9999,
   pinLen: 6,
   loginFails: 5,
   lockMinutes: 15,

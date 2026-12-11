@@ -9,7 +9,7 @@ var vm = require('vm');
 var createGasMock = require('./mock_gas.js').createGasMock;
 
 var SRC = path.join(__dirname, '..', 'projects', 'moneyflow');
-var FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
+var FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Plan.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
 
 function boot() {
   var mock = createGasMock();
@@ -421,6 +421,94 @@ try {
   must('txSave', variant({ amount: 7000 }));
   checkInvariant('ghi sau khi chèn cột lạ');
   ok(tsh.data[tsh.data.length - 1][3] === '', 'ghi đúng vị trí theo tên cột');
+
+  sec('22. Dự định mua theo tháng');
+  /* Dữ liệu cũ chưa có sheet Plans: phải tự tạo khi dùng lần đầu, không cần chạy caiDat */
+  ss.sheets = ss.sheets.filter(function (s) { return s.name !== 'Plans'; });
+  G.dbReset_();
+  var pl = must('planList', { month: '2026-12' });
+  ok(!!ss.getSheetByName('Plans') && pl.items.length === 0, 'thiếu sheet Plans → tự tạo, danh sách trống');
+  eq(ss.getSheetByName('Plans').data[0].slice(0, 5), ['id', 'month', 'name', 'qty', 'unit_price'], 'sheet Plans có đúng tiêu đề cột');
+  var milk = must('planSave', { month: '2026-12', name: 'Sữa', qty: 2, unit_price: '150.000', category_id: C['Mua sắm'], member_id: WIFE }).id;
+  var fee = must('planSave', { month: '2026-12', name: 'Đóng học phí', qty: 1, unit_price: 3000000, category_id: C['Khác'], member_id: HUS }).id;
+  pl = must('planList', { month: '2026-12' });
+  eq(pl.items.map(function (x) { return [x.name, x.amount, x.bought]; }), [['Sữa', 300000, false], ['Đóng học phí', 3000000, false]], 'thành tiền = số lượng × đơn giá');
+  eq(pl.totals, { planned: 3300000, paid: 0, left: 3300000 }, 'tổng dự tính');
+  mustFail('planSave', { month: '2026-12', name: 'X', qty: 0, unit_price: 1000, category_id: C['Khác'] }, 'Số lượng', 'số lượng 0 bị từ chối');
+  mustFail('planSave', { month: '2026-12', name: 'X', qty: 1.5, unit_price: 1000, category_id: C['Khác'] }, 'Số lượng', 'số lượng lẻ bị từ chối');
+  mustFail('planSave', { month: '2026-12', name: 'X', qty: 1, unit_price: 0, category_id: C['Khác'] }, 'Đơn giá', 'đơn giá 0 bị từ chối');
+  mustFail('planSave', { month: '2026-12', name: 'X', qty: 1, unit_price: 1000, category_id: C['Lương'] }, 'chi tiêu', 'danh mục thu nhập bị từ chối');
+  mustFail('planSave', { month: '2026-13', name: 'X', qty: 1, unit_price: 1000, category_id: C['Khác'] }, 'Tháng', 'tháng sai bị từ chối');
+  mustFail('planSave', { month: '2026-12', name: '  ', qty: 1, unit_price: 1000, category_id: C['Khác'] }, 'tên món', 'thiếu tên bị từ chối');
+
+  /* Mua bằng tiền mặt */
+  var cashBefore = balOf('Tiền mặt');
+  mustFail('planBuy', { id: milk, pay: 'CASH', account_id: VB }, 'Tiền mặt', 'trả tiền mặt mà chọn tài khoản ngân hàng → từ chối');
+  mustFail('planBuy', { id: milk, pay: 'BANK', account_id: CASH }, 'ngân hàng', 'chuyển khoản mà chọn tiền mặt → từ chối');
+  var nTx = ss.getSheetByName('Transactions').data.length;
+  var b1 = must('planBuy', { id: milk, pay: 'CASH', account_id: CASH, datetime: '2026-12-10 10:00' });
+  eq([b1.tx.type, b1.tx.amount, b1.tx.category_id, b1.tx.member_id, b1.tx.description, b1.tx.source], ['EXPENSE', 300000, C['Mua sắm'], WIFE, 'Sữa (2 × 150.000)', 'MANUAL'], 'đã mua → giao dịch chi đúng danh mục, người, nội dung');
+  eq(balOf('Tiền mặt'), cashBefore - 300000, 'tiền mặt giảm đúng thành tiền');
+  mustFail('planBuy', { id: milk, pay: 'CASH', account_id: CASH }, 'đã được đánh dấu', 'bấm Đã mua lần 2 không tạo thêm giao dịch');
+  eq(ss.getSheetByName('Transactions').data.length, nTx + 1, 'chỉ tạo đúng 1 giao dịch');
+  mustFail('planSave', { id: milk, month: '2026-12', name: 'Sữa', qty: 3, unit_price: 150000, category_id: C['Mua sắm'] }, 'Bỏ đánh dấu', 'món đã mua không sửa được');
+  checkInvariant('sau khi mua bằng tiền mặt');
+
+  /* Mua bằng chuyển khoản, số tiền thực trả khác dự tính */
+  var b2 = must('planBuy', { id: fee, pay: 'BANK', account_id: CB, amount: '2.950.000', datetime: '2026-12-11 08:00', scope: 'PERSONAL' });
+  eq([b2.tx.amount, b2.tx.account_id, b2.tx.scope, b2.tx.description], [2950000, CB, 'PERSONAL', 'Đóng học phí'], 'chuyển khoản: số tiền thực trả, tài khoản, phạm vi');
+  pl = must('planList', { month: '2026-12' });
+  eq(pl.totals, { planned: 3300000, paid: 3250000, left: 0 }, 'tổng đã trả theo số tiền thực');
+  ok(pl.items.every(function (x) { return x.bought; }), 'cả 2 món hiện Đã mua');
+  var bs = must('budgetStatus', { month: '2026-12' });
+  ok(bs.month === '2026-12', 'giao dịch từ dự định mua được tính như chi tiêu thường (ngân sách vẫn chạy)');
+
+  /* Bỏ đánh dấu: giao dịch vào thùng rác, số dư trở lại */
+  must('planUnbuy', { id: milk });
+  eq(balOf('Tiền mặt'), cashBefore, 'bỏ đánh dấu → số dư trở lại');
+  var mt = G.byId_('Transactions', b1.tx.id);
+  ok(mt.deleted && mt.delete_reason.indexOf('Bỏ đánh dấu đã mua') === 0, 'giao dịch vào Thùng rác kèm lý do');
+  ok(!must('planList', { month: '2026-12' }).items.filter(function (x) { return x.id === milk; })[0].bought, 'món quay về Chưa mua');
+  mustFail('planUnbuy', { id: milk }, 'chưa được đánh dấu', 'bỏ đánh dấu món chưa mua → từ chối');
+
+  /* Giao dịch đã khớp biên lai ngân hàng: không tự xóa */
+  var ft = G.byId_('Transactions', b2.tx.id);
+  ft.bank_ref = '5555'; G.update_('Transactions', ft);
+  mustFail('planUnbuy', { id: fee }, 'biên lai ngân hàng', 'giao dịch đã khớp VCB → không tự xóa');
+  ok(!G.byId_('Transactions', b2.tx.id).deleted, 'giao dịch đã khớp VCB vẫn còn');
+
+  /* Xóa giao dịch ở mục Giao dịch → món tự coi là chưa mua, mua lại được */
+  var b3 = must('planBuy', { id: milk, pay: 'CASH', account_id: CASH });
+  must('txDelete', { id: b3.tx.id, reason: 'nhập nhầm' });
+  var it = must('planList', { month: '2026-12' }).items.filter(function (x) { return x.id === milk; })[0];
+  ok(!it.bought && it.tx_lost, 'giao dịch bị xóa ở nơi khác → món hiện Chưa mua');
+  must('planBuy', { id: milk, pay: 'CASH', account_id: CASH });
+  ok(must('planList', { month: '2026-12' }).items.filter(function (x) { return x.id === milk; })[0].bought, 'mua lại được');
+
+  /* Danh mục đang dùng ở dự định mua không xóa được */
+  var tmpCat = must('categorySave', { name: 'Học phí', kind: 'EXPENSE', icon: '🎓' }).id;
+  var tmpPlan = must('planSave', { month: '2027-01', name: 'Học kỳ 2', qty: 1, unit_price: 5000000, category_id: tmpCat }).id;
+  mustFail('categoryDelete', { id: tmpCat }, 'dự định mua', 'danh mục có trong dự định mua không xóa được');
+
+  /* Chép từ tháng trước: không nhân đôi khi bấm lại, món chép là Chưa mua */
+  var cp = must('planCopyPrev', { month: '2027-01' });
+  eq([cp.copied, cp.skipped], [2, 0], 'chép 2 món từ tháng 12');
+  cp = must('planCopyPrev', { month: '2027-01' });
+  eq([cp.copied, cp.skipped], [0, 2], 'bấm lại không nhân đôi');
+  var jan = must('planList', { month: '2027-01' });
+  eq(jan.items.length, 3, 'tháng 1: 1 món tự thêm + 2 món chép');
+  ok(jan.items.every(function (x) { return !x.bought && x.status === 'TODO' && !x.tx_id; }), 'món chép đều Chưa mua');
+  eq(jan.prev_count, 2, 'đếm số món tháng trước');
+  mustFail('planCopyPrev', { month: '2026-01' }, 'chưa có món', 'tháng trước trống → báo');
+  ok(must('planList', { month: '2026-12' }).items.length === 2, 'tháng cũ giữ nguyên (không tự chuyển)');
+
+  /* Xóa món đã mua: giao dịch vẫn giữ */
+  var del = must('planDelete', { id: fee });
+  ok(del.kept_tx === b2.tx.id && !G.byId_('Transactions', b2.tx.id).deleted, 'xóa món đã mua → giao dịch vẫn giữ');
+  must('planDelete', { id: tmpPlan });
+  var logs = ss.getSheetByName('TransactionLogs').data.filter(function (r) { return r[4] === 'PLN'; }).map(function (r) { return r[3]; });
+  ['CREATE', 'BUY', 'UNBUY', 'COPY', 'DELETE'].forEach(function (a) { ok(logs.indexOf(a) >= 0, 'nhật ký có ' + a + ' dự định mua'); });
+  checkInvariant('sau mọi thao tác dự định mua');
 
   sec('21. Lỗi hệ thống được ghi log, không lộ chi tiết');
   var real = G.rows_;

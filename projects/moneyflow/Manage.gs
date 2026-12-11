@@ -107,7 +107,8 @@ var CAT_FIELDS = ['name', 'kind', 'icon', 'active', 'sort'];
 
 function categoryUsed_(id) {
   return rows_('Transactions').some(function (t) { return t.category_id === id; }) ||
-    rows_('Budgets').some(function (b) { return b.category_id === id; });
+    rows_('Budgets').some(function (b) { return b.category_id === id; }) ||
+    rows_('Plans').some(function (p) { return p.category_id === id; });
 }
 
 function categorySave_(me, d) {
@@ -143,7 +144,7 @@ function categorySave_(me, d) {
 function categoryDelete_(me, d) {
   var c = byId_('Categories', d.id);
   if (!c) throw fail_('Không tìm thấy danh mục.');
-  if (categoryUsed_(c.id)) throw fail_('Danh mục đã có giao dịch hoặc ngân sách nên không xóa được, chỉ ẩn được.');
+  if (categoryUsed_(c.id)) throw fail_('Danh mục đã có giao dịch, ngân sách hoặc món dự định mua nên không xóa được, chỉ ẩn được.');
   deleteRow_('Categories', c);
   log_(me.id, 'DELETE', 'CAT', c.id, pub_(c), '');
   return { id: c.id };

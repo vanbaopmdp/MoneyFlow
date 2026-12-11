@@ -454,6 +454,128 @@ function openBudgetForm(id) {
   };
 }
 
+/* ---------- Dự định mua: thêm / sửa món ---------- */
+function planCatGrid(cur) {
+  return B().categories.filter(function (c) { return c.kind === 'EXPENSE' && (c.active || c.id === cur); }).map(function (c) {
+    return '<button type="button" data-c="' + esc(c.id) + '"' + (c.id === cur ? ' class="on"' : '') + '><span class="e">' + esc(c.icon || '📦') + '</span>' + esc(c.name) + '</button>';
+  }).join('') || '<div class="muted small">Chưa có danh mục chi. Thêm ở Khác → Danh mục.</div>';
+}
+function openPlanForm(p) {
+  var isEdit = !!(p && p.id);
+  var defCat = (B().categories.filter(function (c) { return c.kind === 'EXPENSE' && c.active && c.name === 'Mua sắm'; })[0] || {}).id || '';
+  p = p || { name: '', qty: 1, unit_price: '', category_id: defCat, member_id: B().me.id, note: '' };
+  var sh = openSheet({
+    title: isEdit ? 'Sửa món' : 'Thêm món dự định mua', full: true,
+    body: '<div class="muted small" style="margin:0 0 10px">' + esc(monthText(isEdit ? p.month : S.budMonth)) + '</div>' +
+      '<div class="field"><label for="pName">Tên món</label><input class="inp" id="pName" maxlength="100" placeholder="Ví dụ: Sữa, Đóng học phí" value="' + esc(p.name) + '"></div>' +
+      '<div class="field" style="display:flex;gap:10px"><div style="flex:0 0 32%"><label for="pQty">Số lượng</label><input class="inp" id="pQty" inputmode="numeric" maxlength="4" value="' + esc(p.qty) + '"></div>' +
+      '<div style="flex:1;min-width:0"><label for="pPrice">Đơn giá</label><div class="amount-wrap"><input class="inp amount-inp" id="pPrice" inputmode="numeric" autocomplete="off" placeholder="0" value="' + (p.unit_price ? group3(p.unit_price) : '') + '"><span class="cur">₫</span></div></div></div>' +
+      '<div class="kv" style="margin:-4px 0 10px"><span class="k">Thành tiền</span><span class="v amt b" id="pTotal">0 ₫</span></div>' +
+      '<div class="field"><label>Danh mục (tự gắn vào giao dịch khi mua)</label><div class="catgrid" id="pCats">' + planCatGrid(p.category_id) + '</div></div>' +
+      '<div class="field"><label>Người mua</label>' + segHtml('pmem', [['', 'Chưa định']].concat(memberItems()), p.member_id || '') + '</div>' +
+      '<div class="field"><label for="pNote">Ghi chú</label><input class="inp" id="pNote" maxlength="500" value="' + esc(p.note) + '"></div>' +
+      '<div class="errtxt" id="pErr"></div>',
+    foot: '<div class="btnrow">' + (isEdit ? '<button class="btn danger" id="pDel">Xóa</button>' : '') + '<button class="btn" id="pSave">Lưu</button></div>'
+  });
+  var cat = p.category_id, qtyEl = sh.querySelector('#pQty'), price = sh.querySelector('#pPrice');
+  function qty() { var s = qtyEl.value.trim(); return /^\d+$/.test(s) ? Number(s) : 0; }
+  function total() { sh.querySelector('#pTotal').textContent = money(qty() * (moneyValue(price) || 0)); }
+  bindMoneyInput(price, false, total);
+  qtyEl.addEventListener('input', function () { qtyEl.value = qtyEl.value.replace(/\D/g, ''); total(); });
+  total();
+  sh.querySelectorAll('#pCats [data-c]').forEach(function (b) {
+    b.onclick = function () { cat = b.getAttribute('data-c'); sh.querySelectorAll('#pCats [data-c]').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+  });
+  bindSeg(sh, 'pmem', function () { });
+  if (!isEdit) setTimeout(function () { sh.querySelector('#pName').focus(); }, 300);
+  sh.querySelector('#pSave').onclick = function () {
+    var d = { id: isEdit ? p.id : '', month: isEdit ? p.month : S.budMonth, name: sh.querySelector('#pName').value.trim(), qty: qty(), unit_price: moneyValue(price),
+      category_id: cat, member_id: segVal(sh, 'pmem'), note: sh.querySelector('#pNote').value.trim() };
+    var err = !d.name ? 'Vui lòng nhập tên món.' : !(d.qty >= 1) ? 'Số lượng phải từ 1 trở lên.' : !(d.unit_price > 0) ? 'Vui lòng nhập đơn giá lớn hơn 0.' : !d.category_id ? 'Vui lòng chọn danh mục.' : '';
+    showErr(sh, 'pErr', err);
+    if (err) return;
+    api('planSave', d, { block: true }).then(function (r) {
+      toast(r.unchanged ? 'Không có thay đổi.' : isEdit ? 'Đã lưu món.' : 'Đã thêm món.');
+      closeSheet().then(refreshPage);
+    }, function (e) { showErr(sh, 'pErr', e.message); });
+  };
+  var del = sh.querySelector('#pDel');
+  if (del) del.onclick = function () { planAskDelete(p); };
+}
+function planAskDelete(p) {
+  confirmBox('Xóa món', 'Xóa "' + p.name + '" khỏi danh sách dự định mua?' + (p.bought ? ' Giao dịch đã tạo vẫn được giữ nguyên.' : ''), 'Xóa', true).then(function (y) {
+    if (!y) return;
+    api('planDelete', { id: p.id }, { block: true, label: 'Đang xóa…' }).then(function () { toast('Đã xóa món.'); closeSheet().then(refreshPage); });
+  });
+}
+
+/* ---------- Dự định mua: đánh dấu đã mua (tạo giao dịch chi) ---------- */
+function openPlanBuy(p) {
+  var who = p.member_id || B().me.id;
+  function accs(pay) {
+    return (B().accounts || []).filter(function (a) { return a.active && (pay === 'CASH' ? a.type === 'CASH' : a.type !== 'CASH'); });
+  }
+  function defAcc(pay) {
+    var list = accs(pay);
+    return ((pay === 'BANK' ? list.filter(function (a) { return a.owner === who; })[0] : null) || list[0] || {}).id || '';
+  }
+  var sh = openSheet({
+    title: 'Đã mua: ' + p.name,
+    body: '<div class="muted small" style="margin:0 0 10px">' + esc(planLine(p)) + '</div>' +
+      '<div class="field"><label>Trả bằng</label>' + segHtml('pay', [['CASH', 'Tiền mặt'], ['BANK', 'Chuyển khoản']], 'CASH', 'lg') + '</div>' +
+      '<div class="field"><label for="byAcc">Tài khoản</label><select class="inp" id="byAcc"></select></div>' +
+      '<div class="field"><label for="byAmt">Số tiền thực trả</label><div class="amount-wrap"><input class="inp amount-inp" id="byAmt" inputmode="numeric" autocomplete="off" value="' + group3(p.amount) + '"><span class="cur">₫</span></div></div>' +
+      '<div class="field"><label>Phạm vi</label>' + segHtml('bscope', [['FAMILY', 'Gia đình'], ['PERSONAL', 'Cá nhân']], 'FAMILY') + '</div>' +
+      '<div class="field"><label for="byDt">Ngày giờ</label><input class="inp" type="datetime-local" id="byDt" value="' + esc(nowLocal()) + '"></div>' +
+      '<div class="hint">Tạo giao dịch chi ' + esc(catIcon(p.category_id) + ' ' + catName(p.category_id)) + ' của ' + esc(memberName(who)) + '. Trả chuyển khoản: khi mail ngân hàng về, app tự ghép vào giao dịch này, không bị trùng.</div>' +
+      '<div class="errtxt" id="byErr"></div>',
+    foot: '<button class="btn" id="bySave">Xác nhận đã mua</button>'
+  });
+  var amt = sh.querySelector('#byAmt'), accSel = sh.querySelector('#byAcc');
+  bindMoneyInput(amt, false, function () { });
+  function drawAcc(pay) {
+    var list = accs(pay), cur = defAcc(pay);
+    accSel.innerHTML = list.length ? list.map(function (a) { return '<option value="' + esc(a.id) + '"' + (a.id === cur ? ' selected' : '') + '>' + esc(a.name + ' (' + money(a.balance) + ')') + '</option>'; }).join('')
+      : '<option value="">' + (pay === 'CASH' ? 'Chưa có tài khoản tiền mặt' : 'Chưa có tài khoản ngân hàng') + '</option>';
+  }
+  bindSeg(sh, 'pay', drawAcc);
+  bindSeg(sh, 'bscope', function () { });
+  drawAcc('CASH');
+  sh.querySelector('#bySave').onclick = function () {
+    var d = { id: p.id, pay: segVal(sh, 'pay'), account_id: accSel.value, amount: moneyValue(amt), scope: segVal(sh, 'bscope'), datetime: sh.querySelector('#byDt').value };
+    var err = !d.account_id ? 'Vui lòng chọn tài khoản.' : !(d.amount > 0) ? 'Vui lòng nhập số tiền lớn hơn 0.' : !d.datetime ? 'Vui lòng chọn ngày giờ.' : '';
+    showErr(sh, 'byErr', err);
+    if (err) return;
+    api('planBuy', d, { block: true }).then(function () {
+      toast('Đã đánh dấu mua và tạo giao dịch chi.');
+      closeSheet().then(refreshPage);
+    }, function (e) { showErr(sh, 'byErr', e.message); });
+  };
+}
+
+/* ---------- Dự định mua: món đã mua (xem giao dịch / bỏ đánh dấu / xóa) ---------- */
+function openPlanDone(p) {
+  var sh = openSheet({
+    title: p.name,
+    body: '<div class="kv"><span class="k">Dự tính</span><span class="v">' + esc((p.qty > 1 ? p.qty + ' × ' + group3(p.unit_price) + ' = ' : '') + money(p.amount)) + '</span></div>' +
+      '<div class="kv"><span class="k">Đã trả</span><span class="v amt b">' + money(p.tx.amount) + '</span></div>' +
+      '<div class="kv"><span class="k">Tài khoản</span><span class="v">' + esc(accountName(p.tx.account_id)) + '</span></div>' +
+      '<div class="kv"><span class="k">Ngày</span><span class="v">' + esc(dtText(p.tx.datetime)) + '</span></div>' +
+      '<div class="kv"><span class="k">Danh mục</span><span class="v">' + esc(catIcon(p.category_id) + ' ' + catName(p.category_id)) + '</span></div>' +
+      (p.tx.bank_ref ? '<div class="hint">Đã khớp với biên lai ngân hàng (số lệnh ' + esc(p.tx.bank_ref) + ').</div>' : '') +
+      '<button class="btn sec" id="pdTx" style="margin-top:12px">Xem giao dịch</button>',
+    foot: '<div class="btnrow"><button class="btn danger" id="pdDel">Xóa món</button><button class="btn" id="pdUn">Bỏ đánh dấu</button></div>'
+  });
+  sh.querySelector('#pdTx').onclick = function () { openTxDetail(p.tx.id); };
+  sh.querySelector('#pdDel').onclick = function () { planAskDelete(p); };
+  sh.querySelector('#pdUn').onclick = function () {
+    confirmBox('Bỏ đánh dấu đã mua?', 'Giao dịch chi ' + money(p.tx.amount) + ' sẽ chuyển vào Thùng rác (khôi phục được), số dư ' + accountName(p.tx.account_id) + ' được cộng lại. Món quay về "Chưa mua".', 'Bỏ đánh dấu', true).then(function (y) {
+      if (!y) return;
+      api('planUnbuy', { id: p.id }, { block: true }).then(function () { toast('Đã bỏ đánh dấu.'); closeSheet().then(refreshPage); }, function () { });
+    });
+  };
+}
+
 /* ---------- Thành viên ---------- */
 function openMemberForm(id) {
   var m = id ? member(id) : null, isEdit = !!m, isMe = m && m.id === B().me.id;

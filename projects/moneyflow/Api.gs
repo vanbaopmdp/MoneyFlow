@@ -26,6 +26,7 @@ var ACTIONS = {
   txDetail: { fn: txDetail_ },
   report: { fn: report_ },
   budgetStatus: { fn: budgetStatus_ },
+  planList: { fn: planList_ },
   logList: { fn: logList_ },
   /* Nút tải lại ở Tổng quan: đọc lại email VCB của tháng hiện tại ở cả 2 hộp thư rồi cập nhật giao dịch.
      Không đặt write:true vì phải gọi Gmail (chậm) ngoài khóa; phần ghi dữ liệu bên trong tự lấy khóa. */
@@ -41,6 +42,11 @@ var ACTIONS = {
   categoryDelete: { fn: categoryDelete_, write: true },
   budgetSave: { fn: budgetSave_, write: true },
   budgetDelete: { fn: budgetDelete_, write: true },
+  planSave: { fn: planSave_, write: true },
+  planDelete: { fn: planDelete_, write: true },
+  planBuy: { fn: planBuy_, write: true },
+  planUnbuy: { fn: planUnbuy_, write: true },
+  planCopyPrev: { fn: planCopyPrev_, write: true },
   memberSave: { fn: memberSave_, write: true },
   memberSendCode: { fn: memberSendCode_, write: true },
   settingsSave: { fn: settingsSave_, write: true },

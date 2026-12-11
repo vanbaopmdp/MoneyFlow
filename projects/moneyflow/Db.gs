@@ -22,6 +22,7 @@ function tbl_(name) {
   if (DB_[name]) return DB_[name];
   var def = SCHEMA[name];
   var sh = ss_().getSheetByName(name);
+  if (!sh && def.auto) sh = ensureSheet_(ss_(), name); /* bảng mới thêm sau: tự tạo, không cần chạy caiDat */
   if (!sh) throw new Error('Thiếu sheet ' + name);
   var lastRow = sh.getLastRow(), lastCol = sh.getLastColumn();
   var values = lastRow > 0 && lastCol > 0 ? sh.getRange(1, 1, lastRow, lastCol).getValues() : [[]];
