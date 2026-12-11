@@ -282,7 +282,7 @@ async function deploy(p) {
 
   console.log(`::notice title=${p.name} web app::${url}`);
   if (process.env.GITHUB_OUTPUT) {
-    fs.appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\nversion=${ver.versionNumber}\n`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\nversion=${ver.versionNumber}\ndeployment_id=${id}\n`);
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(
