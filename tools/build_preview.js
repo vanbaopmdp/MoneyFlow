@@ -8,7 +8,7 @@ var path = require('path');
 var ROOT = path.join(__dirname, '..');
 var SRC = path.join(ROOT, 'projects', 'moneyflow');
 var OUT = path.join(ROOT, 'test');
-var SERVER_FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Api.gs'];
+var SERVER_FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
 
 /* Apps Script làm hỏng mã có hai dấu gạch chéo liền nhau trong thẻ script → chặn ngay khi build. */
 var htmlFiles = fs.readdirSync(SRC).filter(function (f) { return /\.html$/.test(f); });
@@ -28,7 +28,7 @@ index = index.replace(/<\?!=\s*include\('([^']+)'\);\s*\?>/g, function (_, name)
 });
 var mock = fs.readFileSync(path.join(__dirname, 'mock_gas.js'), 'utf8');
 var server = SERVER_FILES.map(function (f) { return '/* ==== ' + f + ' ==== */\n' + fs.readFileSync(path.join(SRC, f), 'utf8'); }).join('\n');
-var globals = ['SpreadsheetApp', 'PropertiesService', 'CacheService', 'LockService', 'MailApp', 'DriveApp', 'ScriptApp', 'Utilities', 'Date'];
+var globals = ['SpreadsheetApp', 'PropertiesService', 'CacheService', 'LockService', 'MailApp', 'DriveApp', 'ScriptApp', 'Utilities', 'UrlFetchApp', 'Date'];
 
 var harness = '<script>\n' + mock + '\n' +
   'var __SERVER = (function () {\n' +

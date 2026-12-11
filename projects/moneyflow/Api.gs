@@ -6,6 +6,7 @@
 function doGet() {
   return HtmlService.createTemplateFromFile('index').evaluate()
     .setTitle(APP_NAME)
+    .setFaviconUrl(FAVICON_URL)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }
@@ -26,6 +27,9 @@ var ACTIONS = {
   report: { fn: report_ },
   budgetStatus: { fn: budgetStatus_ },
   logList: { fn: logList_ },
+  /* Nút tải lại ở Tổng quan: đọc lại email VCB của tháng hiện tại ở cả 2 hộp thư rồi cập nhật giao dịch.
+     Không đặt write:true vì phải gọi Gmail (chậm) ngoài khóa; phần ghi dữ liệu bên trong tự lấy khóa. */
+  syncMail: { fn: syncMail_ },
 
   changePin: { fn: authChangePin_, write: true },
   txSave: { fn: txSave_, write: true },

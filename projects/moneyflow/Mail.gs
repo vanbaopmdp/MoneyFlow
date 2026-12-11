@@ -1,29 +1,31 @@
 /**
  * Giai đoạn 6 – phần ĐỌC email thông báo Vietcombank (VCBDigibank@info.vietcombank.com.vn).
  *
- * Đọc hộp thư của tài khoản chạy script (appdesktop). Email của Chồng và Vợ phải được
- * chuyển tiếp về hộp thư này bằng bộ lọc Gmail (xem docs/VCB_GMAIL.md).
+ * Đọc RIÊNG từng hộp thư (VCB_MAILBOXES: vanbaopm01@gmail.com và amilygaming2001@gmail.com) bằng Gmail API.
+ * Apps Script chỉ có GmailApp cho hộp thư của chủ script, nên mỗi hộp thư được cấp quyền đọc (gmail.readonly)
+ * một lần, lưu refresh token trong Script Properties (xem docs/VCB_GMAIL.md):
+ *   GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET   OAuth client dùng chung
+ *   GMAIL_RT_<địa chỉ gmail>               refresh token của từng hộp thư
  *
- * Phần này CHỈ lưu nội dung gốc và các trường đã tách vào bảng ImportQueue.
- * CHƯA tạo giao dịch, CHƯA đổi số dư. Việc ghép / tạo giao dịch làm ở bước sau, sau khi người dùng xác nhận.
+ * Mỗi email lưu vào bảng ImportQueue (nguyên văn trong raw, trường đã tách trong parsed, hộp thư trong parsed.mailbox).
+ * Giao dịch được tạo ở bước vcbCreateTx_ (chạy tay, theo Settings.vcb_auto_create, hoặc khi bấm tải lại trong app).
  *
- * Chống trùng: mỗi email chỉ ghi một lần (theo số lệnh giao dịch, nếu không đọc được thì theo mã thư Gmail).
+ * Chống trùng: mỗi email chỉ ghi một lần (theo số lệnh giao dịch, nếu không đọc được thì theo mã thư Gmail kèm hộp thư).
  */
-/* Không dùng "from:" vì thư chuyển tiếp tay có người gửi là Gmail của vợ/chồng; địa chỉ VCB vẫn nằm trong nội dung thư. */
-var VCB_QUERY = 'info.vietcombank.com.vn newer_than:30d';
-var VCB_MAX_THREADS = 50;
+var VCB_FROM = 'from:info.vietcombank.com.vn';
+var VCB_QUERY_RECENT = VCB_FROM + ' newer_than:30d';  /* trigger 10 phút: 30 ngày gần nhất */
+var VCB_MAX_MESSAGES = 300;                           /* tối đa mỗi hộp thư mỗi lần đọc */
 var VCB_RAW_MAX = 20000;
+var GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-/* Chạy tay trong trình soạn thảo để thử, hoặc để trigger gọi. */
+/* Trigger mỗi 10 phút, hoặc chạy tay trong trình soạn thảo: đọc email VCB 30 ngày gần nhất ở cả 2 hộp thư. */
 function docMailVcb() {
   try {
-    var known = vcbKnown_();
-    var found = vcbFetch_(known);
-    var msg = found.length ? withLock_(function () { return vcbSave_(found); }) : 'Không có email VCB mới.';
-    /* Chỉ tự tạo giao dịch khi đã bật công tắc vcb_auto_create = TRUE trong sheet Settings. */
-    if (String(getSetting_('vcb_auto_create')).toUpperCase() === 'TRUE') msg += ' ' + withLock_(vcbCreateTx_);
-    console.log(msg);
-    return msg;
+    var r = vcbSync_(VCB_QUERY_RECENT, String(getSetting_('vcb_auto_create')).toUpperCase() === 'TRUE');
+    console.log(r.message);
+    if (r.errors.length && !r.connected) throw new Error(r.errors.join(' | ')); /* không đọc được hộp thư nào: để lần chạy báo lỗi */
+    if (r.errors.length) vcbWarn_(r.errors.join(' | '));                        /* một hộp thư hỏng: ghi ErrorLogs (giới hạn tần suất) */
+    return r.message;
   } catch (e) {
     console.error(e);
     try { withLock_(function () { logError_('SYSTEM', 'docMailVcb', e); }); } catch (e2) { console.error(e2); }
@@ -31,8 +33,59 @@ function docMailVcb() {
   }
 }
 
-/* Tạo giao dịch từ các biên lai đã đọc (result = READ, chưa có tx_id). Chạy tay trong trình soạn thảo,
-   hoặc tự chạy sau mỗi lần đọc mail nếu Settings.vcb_auto_create = TRUE. An toàn khi chạy lại nhiều lần. */
+/* Nút tải lại ở Tổng quan: đọc email VCB từ ngày 1 của THÁNG HIỆN TẠI (giờ Việt Nam) ở cả 2 hộp thư,
+   rồi tạo / ghép giao dịch từ các biên lai mới. Lỗi một hộp thư không chặn hộp thư kia. */
+function syncMail_() {
+  var r = vcbSync_(vcbMonthQuery_(), true);
+  return {
+    message: r.summary, errors: r.errors, connected: r.connected, mailboxes: VCB_MAILBOXES.length,
+    month: Utilities.formatDate(new Date(), TZ, 'MM/yyyy'),
+    new_mails: r.saved, created: r.created, merged: r.merged
+  };
+}
+
+function vcbMonthQuery_() {
+  var first = Utilities.parseDate(Utilities.formatDate(new Date(), TZ, 'yyyy-MM') + '-01 00:00:00', TZ, 'yyyy-MM-dd HH:mm:ss');
+  return VCB_FROM + ' after:' + Math.floor(first.getTime() / 1000);
+}
+
+/* Đọc mail (ngoài khóa, chậm) → ghi ImportQueue và (nếu create) tạo giao dịch (trong khóa).
+   Trả {message, summary, errors[], connected, saved, created, merged}. */
+function vcbSync_(query, create) {
+  var f = vcbFetchAll_(query, vcbKnown_());
+  var saved = { saved: 0, errors: 0, skipped: 0 }, made = { created: 0, merged: 0, dup: 0, wait: 0, fee: 0 };
+  if (f.found.length) saved = withLock_(function () { return vcbSaveCount_(f.found); });
+  if (create && f.connected) made = withLock_(vcbCreateCount_);
+  var msg = f.found.length ? vcbSaveText_(saved) : 'Không có email VCB mới.';
+  if (create && f.connected) msg += ' ' + vcbCreateText_(made);
+  if (f.errors.length) msg += ' Lỗi: ' + f.errors.join(' | ');
+  return {
+    message: msg, summary: vcbSummaryText_(saved, made), errors: f.errors, connected: f.connected,
+    saved: saved.saved, created: made.created, merged: made.merged
+  };
+}
+
+/* Ghi lỗi một phần (một hộp thư hỏng) vào ErrorLogs, tối đa 1 lần / 6 giờ cho cùng nội dung (tránh đầy log do trigger). */
+function vcbWarn_(text) {
+  try {
+    var c = CacheService.getScriptCache();
+    if (c.get('vcb_warn') === text) return;
+    c.put('vcb_warn', text, 21600);
+    withLock_(function () { logError_('SYSTEM', 'docMailVcb', new Error(text)); });
+  } catch (e) { console.error(e); }
+}
+
+/* Câu ngắn hiện ở thông báo trên app. */
+function vcbSummaryText_(s, m) {
+  var parts = [];
+  var n = (m.created || 0) + (m.merged || 0);
+  if (n) parts.push(n + ' giao dịch từ email VCB' + (m.merged ? ' (' + m.merged + ' ghép với giao dịch nhập tay)' : ''));
+  if (s.errors) parts.push(s.errors + ' email chưa đọc được');
+  if (m.wait) parts.push(m.wait + ' biên lai chưa xử lý được');
+  return parts.length ? 'Đã cập nhật: ' + parts.join(', ') + '.' : 'Đã cập nhật, không có giao dịch VCB mới.';
+}
+
+/* Chạy tay trong trình soạn thảo để thử, hoặc để trigger gọi. */
 function taoGiaoDichTuMail() {
   try {
     var msg = withLock_(vcbCreateTx_);
@@ -52,6 +105,133 @@ function caiTrigDocMail() {
   return has ? 'Trigger đọc email VCB đã có sẵn.' : 'Đã tạo trigger đọc email VCB mỗi 10 phút.';
 }
 
+/* Chạy tay để kiểm tra đã kết nối đủ 2 hộp thư chưa (không ghi gì vào dữ liệu). */
+function kiemTraGmail() {
+  var out = VCB_MAILBOXES.map(function (box) {
+    try {
+      var token = gmailToken_(box);
+      gmailCheckBox_(box, token);
+      return box + ': OK';
+    } catch (e) { return box + ': LỖI – ' + e.message; }
+  }).join('\n');
+  console.log(out);
+  return out;
+}
+
+/* ---------- Gmail API (mỗi hộp thư một token) ---------- */
+
+/* Access token của một hộp thư, lấy từ refresh token; giữ trong cache ~50 phút. */
+function gmailToken_(box) {
+  var cache = CacheService.getScriptCache(), ck = 'gmail_at_' + box;
+  var cached = cache.get(ck);
+  if (cached) return cached;
+  var p = PropertiesService.getScriptProperties();
+  var cid = p.getProperty('GMAIL_CLIENT_ID'), cs = p.getProperty('GMAIL_CLIENT_SECRET'), rt = p.getProperty('GMAIL_RT_' + box);
+  if (!cid || !cs) throw new Error('Chưa cấu hình GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET trong Script Properties');
+  if (!rt) throw new Error('Chưa kết nối hộp thư ' + box + ' (thiếu GMAIL_RT_' + box + ' trong Script Properties)');
+  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post', muteHttpExceptions: true,
+    payload: { client_id: cid, client_secret: cs, refresh_token: rt, grant_type: 'refresh_token' }
+  });
+  var j = {};
+  try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) { j = {}; }
+  if (res.getResponseCode() !== 200 || !j.access_token) {
+    throw new Error('Hộp thư ' + box + ' chưa được cấp quyền hoặc quyền đã hết hạn (' + (j.error_description || j.error || 'HTTP ' + res.getResponseCode()) + '), cần cấp lại quyền');
+  }
+  cache.put(ck, j.access_token, Math.max(60, Math.min(3000, (Number(j.expires_in) || 3600) - 300)));
+  return j.access_token;
+}
+
+function gmailFail_(box, res) {
+  var m = '';
+  try { m = (JSON.parse(res.getContentText()).error || {}).message || ''; } catch (e) { m = ''; }
+  return new Error('Gmail ' + box + ' trả lỗi ' + res.getResponseCode() + (m ? ': ' + m : ''));
+}
+
+function gmailJson_(box, token, url) {
+  var res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) {
+    if (res.getResponseCode() === 401) CacheService.getScriptCache().remove('gmail_at_' + box); /* token hỏng: lần sau xin lại */
+    throw gmailFail_(box, res);
+  }
+  return JSON.parse(res.getContentText());
+}
+
+/* Chắc chắn token này đúng là của hộp thư cần đọc (tránh dán nhầm token của tài khoản kia). */
+function gmailCheckBox_(box, token) {
+  var who = String(gmailJson_(box, token, GMAIL_API + '/profile').emailAddress || '').toLowerCase();
+  if (who !== box.toLowerCase()) throw new Error('Token GMAIL_RT_' + box + ' đang là của tài khoản ' + (who || '?') + ', cần cấp quyền lại bằng đúng tài khoản ' + box);
+}
+
+function vcbListIds_(box, token, query) {
+  var ids = [], page = '';
+  do {
+    var j = gmailJson_(box, token, GMAIL_API + '/messages?maxResults=100&q=' + encodeURIComponent(query) + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+    (j.messages || []).forEach(function (m) { ids.push(m.id); });
+    page = j.nextPageToken || '';
+  } while (page && ids.length < VCB_MAX_MESSAGES);
+  return ids.slice(0, VCB_MAX_MESSAGES);
+}
+
+function vcbB64_(s) {
+  s = String(s || '').replace(/\s+/g, '');
+  while (s.length % 4) s += '=';
+  return Utilities.newBlob(Utilities.base64DecodeWebSafe(s)).getDataAsString('UTF-8');
+}
+
+function vcbParts_(part, mime, acc) {
+  if (!part) return;
+  if (part.mimeType === mime && part.body && part.body.data) acc.push(vcbB64_(part.body.data));
+  (part.parts || []).forEach(function (p) { vcbParts_(p, mime, acc); });
+}
+
+/* Đổi một thư Gmail API (format=full) sang dạng {id, date, from, to, subject, body}.
+   id = "<hộp thư>:<mã thư>" để mã thư của 2 hộp thư không bao giờ đè nhau. */
+function vcbMsgFromApi_(box, g) {
+  var h = {};
+  ((g.payload && g.payload.headers) || []).forEach(function (x) { h[String(x.name).toLowerCase()] = x.value; });
+  var plain = [], html = [];
+  vcbParts_(g.payload, 'text/plain', plain);
+  var body = plain.join('\n');
+  if (!body.trim()) { vcbParts_(g.payload, 'text/html', html); body = vcbStripHtml_(html.join('\n')); }
+  return {
+    id: box + ':' + g.id, mailbox: box, date: new Date(Number(g.internalDate) || Date.now()),
+    from: h.from || '', to: h.to || '', subject: h.subject || '', body: String(body || '')
+  };
+}
+
+function vcbGetMessages_(box, token, ids) {
+  var out = [];
+  for (var i = 0; i < ids.length; i += 20) {
+    var reqs = ids.slice(i, i + 20).map(function (id) {
+      return { url: GMAIL_API + '/messages/' + id + '?format=full', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+    });
+    UrlFetchApp.fetchAll(reqs).forEach(function (res) {
+      if (res.getResponseCode() !== 200) throw gmailFail_(box, res);
+      out.push(vcbMsgFromApi_(box, JSON.parse(res.getContentText())));
+    });
+  }
+  return out;
+}
+
+/* Đọc cả 2 hộp thư. Trả {found: các thư chưa có, errors: lỗi theo từng hộp thư, connected: số hộp thư đọc được}. */
+function vcbFetchAll_(query, known) {
+  var found = [], errors = [], connected = 0;
+  VCB_MAILBOXES.forEach(function (box) {
+    try {
+      var token = gmailToken_(box);
+      gmailCheckBox_(box, token);
+      var ids = vcbListIds_(box, token, query).filter(function (id) {
+        return !known.gmail[box + ':' + id] && !known.fp['GMAIL:' + box + ':' + id];
+      });
+      vcbGetMessages_(box, token, ids).forEach(function (m) { found.push(m); });
+      connected++;
+    } catch (e) { errors.push(String(e && e.message ? e.message : e)); }
+  });
+  found.sort(function (a, b) { return a.date - b.date; });
+  return { found: found, errors: errors, connected: connected };
+}
+
 function vcbKnown_() {
   var k = { fp: {}, gmail: {} };
   rows_('ImportQueue').forEach(function (r) {
@@ -61,23 +241,7 @@ function vcbKnown_() {
   return k;
 }
 
-function vcbFetch_(known) {
-  var out = [];
-  GmailApp.search(VCB_QUERY, 0, VCB_MAX_THREADS).forEach(function (th) {
-    th.getMessages().forEach(function (m) {
-      var id = m.getId();
-      if (known.gmail[id] || known.fp['GMAIL:' + id]) return;
-      var body = m.getPlainBody() || vcbStripHtml_(m.getBody());
-      out.push({
-        id: id, date: m.getDate(), from: m.getFrom(), to: m.getTo(), subject: m.getSubject(), body: String(body || '')
-      });
-    });
-  });
-  out.sort(function (a, b) { return a.date - b.date; });
-  return out;
-}
-
-function vcbSave_(found) {
+function vcbSaveCount_(found) {
   var known = vcbKnown_();
   var saved = 0, errors = 0, skipped = 0;
   found.forEach(function (m) {
@@ -89,6 +253,7 @@ function vcbSave_(found) {
     if (known.fp[fp]) { skipped++; return; } /* cùng một giao dịch đã có (ví dụ nhận ở 2 hộp thư) */
     known.fp[fp] = true;
     parsed.gmail_id = m.id;
+    parsed.mailbox = m.mailbox || '';
     parsed.mail_to = m.to;
     parsed.subject = m.subject;
     insert_('ImportQueue', {
@@ -104,8 +269,12 @@ function vcbSave_(found) {
     });
     if (ok) saved++; else errors++;
   });
-  return 'Đã lưu ' + saved + ' email VCB, ' + errors + ' email không đọc được, bỏ qua ' + skipped + ' email trùng.';
+  return { saved: saved, errors: errors, skipped: skipped };
 }
+function vcbSaveText_(c) {
+  return 'Đã lưu ' + c.saved + ' email VCB, ' + c.errors + ' email không đọc được, bỏ qua ' + c.skipped + ' email trùng.';
+}
+function vcbSave_(found) { return vcbSaveText_(vcbSaveCount_(found)); }
 
 /* ---------- Tạo giao dịch từ biên lai (luôn chạy trong withLock_) ----------
  * Mỗi biên lai (số lệnh giao dịch) chỉ trừ tiền MỘT lần:
@@ -244,7 +413,7 @@ function vcbProcessOne_(q, p, accounts, members) {
   return { kind: kind, fee: fee };
 }
 
-function vcbCreateTx_() {
+function vcbCreateCount_() {
   var accounts = rows_('Accounts'), members = rows_('Members');
   var pending = rows_('ImportQueue').filter(function (q) { return q.result === 'READ' && !q.tx_id; });
   pending.sort(function (a, b) { return String(a.received_at) < String(b.received_at) ? -1 : 1; });
@@ -258,9 +427,13 @@ function vcbCreateTx_() {
     c[r.kind]++;
     if (r.fee) c.fee++;
   });
+  return c;
+}
+function vcbCreateText_(c) {
   return 'Giao dịch từ biên lai: tạo mới ' + c.created + ', ghép với giao dịch nhập tay ' + c.merged + ', đã có sẵn ' + c.dup +
     ', chưa xử lý được ' + c.wait + (c.wait ? ' (xem cột error trong ImportQueue)' : '') + '; phí ngân hàng tạo thêm ' + c.fee + '.';
 }
+function vcbCreateTx_() { return vcbCreateText_(vcbCreateCount_()); }
 
 /* ---------- Phân tích nội dung (hàm thuần, không gọi dịch vụ Google) ---------- */
 

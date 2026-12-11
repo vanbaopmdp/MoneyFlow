@@ -204,8 +204,45 @@ function createGasMock() {
     }
   };
 
+  /* base64 (cả dạng web-safe, có hoặc không có dấu =) -> mảng byte có dấu như Apps Script. */
+  function b64decode(str) {
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/', out = [], bits = 0, acc = 0;
+    String(str).replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '').split('').forEach(function (c) {
+      var v = chars.indexOf(c);
+      if (v < 0) throw new Error('base64 không hợp lệ');
+      acc = (acc << 6) | v; bits += 6;
+      if (bits >= 8) { bits -= 8; var b = (acc >> bits) & 255; out.push(b > 127 ? b - 256 : b); }
+    });
+    return out;
+  }
+  function parseDate(str, tz, fmt) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}):(\d{2}):(\d{2}))?$/.exec(String(str));
+    if (!m || fmt.indexOf('yyyy-MM-dd') !== 0) throw new Error('mock parseDate chỉ hỗ trợ yyyy-MM-dd [HH:mm:ss]');
+    return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) - 7 * 3600000);
+  }
+
+  /* ---------- UrlFetchApp giả (Gmail API / OAuth) ----------
+     FETCH.handler(url, options) trả {code, body}; body là chuỗi hoặc đối tượng (tự chuyển JSON). FETCH.calls ghi lại các lần gọi. */
+  var FETCH = { handler: function () { return { code: 404, body: '' }; }, calls: [] };
+  function fetchOne(url, opt) {
+    opt = opt || {};
+    FETCH.calls.push({ url: url, method: opt.method || 'get', headers: opt.headers || {}, payload: opt.payload || null });
+    var r = FETCH.handler(url, opt) || { code: 500, body: '' };
+    var text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);
+    return { getResponseCode: function () { return r.code; }, getContentText: function () { return text; } };
+  }
+  var UrlFetchApp = {
+    fetch: function (url, opt) { return fetchOne(url, opt); },
+    fetchAll: function (reqs) { return reqs.map(function (q) { return fetchOne(q.url, q); }); }
+  };
+
   var Utilities = {
     formatDate: function (d, tz, fmt) { return formatDate(d, tz, fmt); },
+    parseDate: parseDate,
+    base64DecodeWebSafe: function (s) { return b64decode(s); },
+    newBlob: function (bytes) {
+      return { getDataAsString: function () { return decodeURIComponent(escape(bytes.map(function (b) { return String.fromCharCode(b & 255); }).join(''))); } };
+    },
     computeHmacSha256Signature: function (text, key) { return hmac(text, key); },
     base64EncodeWebSafe: function (bytes) { return b64(bytes); },
     getUuid: function () {
@@ -229,10 +266,10 @@ function createGasMock() {
   return {
     globals: {
       SpreadsheetApp: SpreadsheetApp, PropertiesService: PropertiesService, CacheService: CacheService,
-      LockService: LockService, MailApp: MailApp, DriveApp: DriveApp, ScriptApp: ScriptApp, Utilities: Utilities,
+      LockService: LockService, MailApp: MailApp, DriveApp: DriveApp, ScriptApp: ScriptApp, Utilities: Utilities, UrlFetchApp: UrlFetchApp,
       Date: FakeDate
     },
-    MAILS: MAILS, CLOCK: CLOCK, PROPS: PROPS, FILES: FILES, FOLDERS: FOLDERS, LOCK: LOCK, TRIGGERS: TRIGGERS
+    MAILS: MAILS, CLOCK: CLOCK, PROPS: PROPS, FETCH: FETCH, CACHE: CACHE, FILES: FILES, FOLDERS: FOLDERS, LOCK: LOCK, TRIGGERS: TRIGGERS
   };
 }
 if (typeof module !== 'undefined') module.exports = { createGasMock: createGasMock };

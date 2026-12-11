@@ -6,6 +6,14 @@
 var APP_NAME = 'MoneyFlow';
 var TZ = 'Asia/Ho_Chi_Minh';
 
+/* Biểu tượng tab trình duyệt (PNG trong thư mục assets/, tạo bằng tools/make_favicon.py).
+   Link raw của GitHub (repo công khai): đổi ảnh = commit lại assets/favicon.png vào main. */
+var FAVICON_URL = 'https://raw.githubusercontent.com/vanbaopmdp/moneyflow/main/assets/favicon.png';
+
+/* Hai hộp thư Gmail được đọc RIÊNG (Gmail API, mỗi hộp thư một refresh token trong Script Properties).
+   Xem docs/VCB_GMAIL.md. Thêm / đổi hộp thư ở đây rồi cấp quyền lại cho hộp thư đó. */
+var VCB_MAILBOXES = ['vanbaopm01@gmail.com', 'amilygaming2001@gmail.com'];
+
 /* Hai thành viên được tạo sẵn khi chạy caiDat() (nếu chưa có email đó).
    bank_holder = tên người hưởng trên ngân hàng (in hoa, không dấu) – dùng ở giai đoạn 6
    để nhận ra chuyển khoản giữa vợ và chồng là chuyển khoản nội bộ. */

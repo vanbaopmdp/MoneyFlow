@@ -186,14 +186,34 @@ function bindTxRows(root, list) {
 PAGES.home = {
   title: 'Tổng quan',
   render: function (main) {
-    topActions('<button class="iconbtn" id="hmRef" aria-label="Tải lại">' + IC.history + '</button>');
-    document.getElementById('hmRef').onclick = function () { loadHome(true); };
+    topActions('<button class="iconbtn" id="hmRef" aria-label="Tải lại" title="Đọc lại email VCB tháng này và tải lại">' + IC.refresh + '</button>');
+    document.getElementById('hmRef').onclick = syncHome;
     main.innerHTML = '<div id="hmFilter"></div><div id="hmBody"></div>';
     drawHomeFilter();
     if (S.boot && S.boot.dashboard && S.dashKey === dashKey()) { drawHome(); loadHome(true); }
     else loadHome(false);
   }
 };
+/* Nút tải lại: đọc lại email VCB của THÁNG HIỆN TẠI ở cả 2 hộp thư (tạo / ghép giao dịch từ biên lai mới), rồi tải lại số liệu.
+   Lỗi đọc mail không chặn việc tải lại: số liệu hiện có vẫn được làm mới. */
+function syncHome() {
+  var btn = document.getElementById('hmRef');
+  if (!btn || S.syncing) return;
+  S.syncing = true; btn.classList.add('spinning'); btn.disabled = true;
+  function finish() {
+    S.syncing = false;
+    var b = document.getElementById('hmRef');
+    if (b) { b.classList.remove('spinning'); b.disabled = false; }
+  }
+  api('syncMail', {}).then(function (r) {
+    var errs = (r && r.errors) || [];
+    if (errs.length && !r.connected) toast('Chưa đọc được email VCB: ' + errs[0], true);
+    else if (errs.length) toast(r.message + ' (' + errs.length + '/' + r.mailboxes + ' hộp thư lỗi: ' + errs[0] + ')', true);
+    else if (r) toast(r.message);
+  }, function () { /* api() đã báo lỗi */ }).then(function () {
+    return S.page === 'home' ? loadHome(true) : null;
+  }).then(finish, finish);
+}
 function dashKey() { var r = periodRange(S.dash.period, S.dash.from, S.dash.to); return r.from + '|' + r.to + '|' + S.dash.member; }
 function drawHomeFilter() {
   var f = document.getElementById('hmFilter');
@@ -208,7 +228,7 @@ function loadHome(keepFrame) {
   var r = periodRange(S.dash.period, S.dash.from, S.dash.to);
   var key = dashKey();
   if (keepFrame && body.innerHTML) body.classList.add('refetch'); else regionLoading(body);
-  api('boot', { from: r.from, to: r.to, member: S.dash.member }).then(function (b) {
+  return api('boot', { from: r.from, to: r.to, member: S.dash.member }).then(function (b) {
     if (b.token) saveToken(b.token);
     var hadMembers = document.querySelectorAll('#hmFilter [data-seg="member"] button').length > 1;
     S.boot = b; S.dashKey = key; S.dirty = false;
