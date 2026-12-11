@@ -59,3 +59,5 @@ Chạy lại `caiDat` an toàn: chỉ tạo phần còn thiếu, không xóa và
 
 - Tự động: mỗi ngày 2 giờ sáng, chép file Sheets vào thư mục Drive "MoneyFlow - Sao lưu", giữ 30 bản (đổi ở Cài đặt). Có nút "Sao lưu ngay".
 - Khôi phục: mở bản sao lưu cần dùng → lấy ID file trong đường link → Apps Script → Project Settings → Script Properties → sửa `SS_ID` thành ID đó. Hoặc chép dữ liệu từng sheet từ bản sao lưu về file chính.
+
+Đọc email Vietcombank từ 2 hộp thư: [docs/VCB_GMAIL.md](docs/VCB_GMAIL.md)
