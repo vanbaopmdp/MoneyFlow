@@ -1,0 +1,550 @@
+<script>
+/* =====================================================================
+   Biểu mẫu và chi tiết (mở dạng tấm trượt), màn hình khóa theo ngày.
+   ===================================================================== */
+
+/* Sau khi ghi dữ liệu: vẽ lại trang đang mở (lặng lẽ, giữ khung). */
+function refreshPage() {
+  switch (S.page) {
+    case 'home': loadHome(true); break;
+    case 'tx': drawTxChips(); loadTx(false, true); break;
+    case 'budgets': loadBudgets(true); break;
+    case 'accounts': drawAccounts(document.getElementById('main')); break;
+    case 'categories': drawCategories(document.getElementById('main')); break;
+    case 'members': drawMembers(document.getElementById('main')); break;
+    case 'reports': loadReport(true); break;
+    case 'trash': case 'logs': case 'settings': render(S.page, S.params); break;
+  }
+}
+
+function segHtml(name, items, cur, cls) {
+  return '<div class="seg ' + (cls || '') + '" data-seg="' + name + '">' + items.map(function (it) {
+    return '<button type="button" data-v="' + esc(it[0]) + '"' + (cur === it[0] ? ' class="on"' : '') + '>' + esc(it[1]) + '</button>';
+  }).join('') + '</div>';
+}
+function segVal(root, name) {
+  var b = root.querySelector('[data-seg="' + name + '"] button.on');
+  return b ? b.getAttribute('data-v') : '';
+}
+function accountOptions(cur, exclude) {
+  return (B().accounts || []).filter(function (a) { return (a.active || a.id === cur) && a.id !== exclude; }).map(function (a) {
+    return '<option value="' + esc(a.id) + '"' + (a.id === cur ? ' selected' : '') + '>' + esc(a.name + ' (' + money(a.balance) + ')') + '</option>';
+  }).join('');
+}
+function memberItems() { return membersSorted().filter(function (m) { return m.active; }).map(function (m) { return [m.id, ROLE[m.role]]; }); }
+
+/* ---------- Thêm / sửa giao dịch ---------- */
+function openTxForm(tx) {
+  if (!S.boot) { ensureBoot(function () { openTxForm(tx); }); return; }
+  var me = B().me, isEdit = !!(tx && tx.id);
+  var lastAcc = '';
+  try { lastAcc = localStorage.getItem('mf_lastacc') || ''; } catch (e) { }
+  var firstAcc = (B().accounts.filter(function (a) { return a.active; })[0] || {}).id || '';
+  if (!account(lastAcc) || !account(lastAcc).active) lastAcc = firstAcc;
+  var t = isEdit ? Object.assign({}, tx) : {
+    type: 'EXPENSE', scope: 'FAMILY', member_id: me.id, account_id: lastAcc, to_account_id: '', category_id: '',
+    datetime: nowLocal().replace('T', ' '), amount: '', description: '', note: ''
+  };
+  if (!t.member_id) t.member_id = me.id;
+  if (t.type === 'EXPENSE' && !t.scope) t.scope = 'FAMILY';
+  var clientKey = uid();
+  var sh = openSheet({
+    title: isEdit ? 'Sửa giao dịch' : 'Thêm giao dịch', full: true,
+    body: (t.status === 'NEEDS_REVIEW' ? '<div class="banner">⚠️ Giao dịch đang chờ phân loại. Bấm Lưu để xác nhận.</div>' : '') +
+      '<div class="field">' + segHtml('type', [['EXPENSE', 'Chi tiêu'], ['INCOME', 'Thu nhập'], ['TRANSFER', 'Chuyển khoản']], t.type, 'lg') + '</div>' +
+      '<div class="field"><label for="fAmt">Số tiền</label><div class="amount-wrap"><input class="inp amount-inp" id="fAmt" inputmode="numeric" autocomplete="off" placeholder="0" value="' + (t.amount ? group3(t.amount) : '') + '"><span class="cur">₫</span></div><div class="amount-words" id="fAmtW"></div></div>' +
+      '<div class="field" id="fCatWrap"><label>Danh mục</label><div class="catgrid" id="fCats"></div></div>' +
+      '<div class="field" id="fScopeWrap"><label>Phạm vi</label>' + segHtml('scope', [['FAMILY', 'Gia đình'], ['PERSONAL', 'Cá nhân']], t.scope) + '</div>' +
+      '<div class="field"><label>Người thực hiện</label>' + segHtml('member', memberItems(), t.member_id) + '</div>' +
+      '<div class="field"><label for="fAcc" id="fAccL">Tài khoản</label><select class="inp" id="fAcc"></select></div>' +
+      '<div class="field" id="fToWrap"><label for="fTo">Đến tài khoản</label><select class="inp" id="fTo"></select></div>' +
+      '<div class="field"><label for="fDt">Ngày giờ</label><input class="inp" type="datetime-local" id="fDt" value="' + esc(String(t.datetime).replace(' ', 'T').slice(0, 16)) + '"></div>' +
+      '<div class="field"><label for="fDesc">Nội dung</label><input class="inp" id="fDesc" maxlength="500" placeholder="Ví dụ: Đi chợ, Tiền điện tháng 12" value="' + esc(t.description) + '"></div>' +
+      '<div class="field"><label for="fNote">Ghi chú</label><textarea class="inp" id="fNote" maxlength="2000" rows="2">' + esc(t.note) + '</textarea></div>' +
+      '<div class="errtxt" id="fErr"></div>',
+    foot: '<button class="btn" id="fSave">' + (isEdit ? 'Lưu thay đổi' : 'Lưu giao dịch') + '</button>'
+  });
+  var amt = sh.querySelector('#fAmt');
+  bindMoneyInput(amt, false, function (v) { sh.querySelector('#fAmtW').textContent = v ? compactWords(v) : ''; });
+  if (!isEdit) setTimeout(function () { amt.focus(); }, 300);
+  var cur = { type: t.type, cat: t.category_id };
+  function drawCats() {
+    var cats = B().categories.filter(function (c) { return c.kind === cur.type && (c.active || c.id === cur.cat); });
+    if (cur.cat && !cats.some(function (c) { return c.id === cur.cat; })) cur.cat = '';
+    sh.querySelector('#fCats').innerHTML = cats.map(function (c) {
+      return '<button type="button" data-c="' + esc(c.id) + '"' + (c.id === cur.cat ? ' class="on"' : '') + '><span class="e">' + esc(c.icon || '📦') + '</span>' + esc(c.name) + '</button>';
+    }).join('') || '<div class="muted small">Chưa có danh mục. Thêm ở Khác → Danh mục.</div>';
+    sh.querySelectorAll('#fCats [data-c]').forEach(function (b) {
+      b.onclick = function () { cur.cat = b.getAttribute('data-c'); sh.querySelectorAll('#fCats [data-c]').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+    });
+  }
+  function drawType() {
+    var tr = cur.type === 'TRANSFER';
+    sh.querySelector('#fCatWrap').classList.toggle('hidden', tr);
+    sh.querySelector('#fScopeWrap').classList.toggle('hidden', cur.type !== 'EXPENSE');
+    sh.querySelector('#fToWrap').classList.toggle('hidden', !tr);
+    sh.querySelector('#fAccL').textContent = tr ? 'Từ tài khoản' : (cur.type === 'INCOME' ? 'Nhận vào tài khoản' : 'Chi từ tài khoản');
+    var accSel = sh.querySelector('#fAcc'), toSel = sh.querySelector('#fTo');
+    var a = accSel.value || t.account_id, to = toSel.value || t.to_account_id;
+    accSel.innerHTML = accountOptions(a);
+    toSel.innerHTML = '<option value="">— Chọn tài khoản nhận —</option>' + accountOptions(to, accSel.value);
+    if (!tr) drawCats();
+  }
+  bindSeg(sh, 'type', function (v) { cur.type = v; drawType(); });
+  bindSeg(sh, 'scope', function () { });
+  bindSeg(sh, 'member', function () { });
+  sh.querySelector('#fAcc').addEventListener('change', function () { var to = sh.querySelector('#fTo').value; sh.querySelector('#fTo').innerHTML = '<option value="">— Chọn tài khoản nhận —</option>' + accountOptions(to, this.value); });
+  drawType();
+  sh.querySelector('#fSave').onclick = function () {
+    var d = {
+      type: cur.type, amount: moneyValue(amt), datetime: sh.querySelector('#fDt').value,
+      category_id: cur.type === 'TRANSFER' ? '' : cur.cat, scope: cur.type === 'EXPENSE' ? segVal(sh, 'scope') : '',
+      member_id: segVal(sh, 'member'), account_id: sh.querySelector('#fAcc').value,
+      to_account_id: cur.type === 'TRANSFER' ? sh.querySelector('#fTo').value : '',
+      description: sh.querySelector('#fDesc').value.trim(), note: sh.querySelector('#fNote').value.trim()
+    };
+    var err = '';
+    if (!(d.amount > 0)) err = 'Vui lòng nhập số tiền lớn hơn 0.';
+    else if (cur.type !== 'TRANSFER' && !d.category_id) err = 'Vui lòng chọn danh mục.';
+    else if (!d.account_id) err = 'Vui lòng chọn tài khoản.';
+    else if (cur.type === 'TRANSFER' && !d.to_account_id) err = 'Vui lòng chọn tài khoản nhận.';
+    else if (!d.datetime) err = 'Vui lòng chọn ngày giờ.';
+    else if (!d.member_id) err = 'Vui lòng chọn người thực hiện.';
+    showErr(sh, 'fErr', err);
+    if (err) return;
+    if (isEdit) { d.id = t.id; d.rev = t.rev; } else d.client_key = clientKey;
+    var go2 = function () { return api('txSave', d, { block: true }); };
+    if (isEdit) {
+      var ch = txChanges(t, d);
+      if (!ch.length) { toast('Không có thay đổi.'); closeSheet(); return; }
+      var needsReview = t.status === 'NEEDS_REVIEW';
+      if (needsReview) ch.push(['Trạng thái', 'Cần phân loại', 'Đã xác nhận']);
+      confirmBox('Lưu thay đổi?', 'Kiểm tra lại trước khi lưu. Số dư các tài khoản liên quan sẽ được tính lại.', 'Lưu thay đổi', false, ch)
+        .then(function (yes) { if (yes) send(); });
+      return;
+    }
+    send();
+    function send() { go2().then(function (r) {
+      try { localStorage.setItem('mf_lastacc', d.account_id); } catch (e) { }
+      toast(r.unchanged ? 'Không có thay đổi.' : isEdit ? 'Đã lưu thay đổi.' : 'Đã thêm giao dịch.');
+      closeSheet().then(refreshPage);
+    }, function (e) { showErr(sh, 'fErr', e.message); }); }
+  };
+}
+
+/* Liệt kê thay đổi của giao dịch: [[nhãn, cũ, mới]]. */
+function txChanges(t, d) {
+  var out = [];
+  var dt = String(d.datetime).replace('T', ' ').slice(0, 16);
+  var pairs = [
+    ['Loại', TYPE_LABEL[t.type], TYPE_LABEL[d.type]],
+    ['Số tiền', money(Number(t.amount)), money(Number(d.amount))],
+    ['Danh mục', catName(t.category_id) || '—', catName(d.category_id) || '—'],
+    ['Phạm vi', SCOPE[t.scope] || '—', SCOPE[d.scope] || '—'],
+    ['Người thực hiện', memberName(t.member_id), memberName(d.member_id)],
+    [d.type === 'TRANSFER' ? 'Từ tài khoản' : 'Tài khoản', accountName(t.account_id), accountName(d.account_id)],
+    ['Đến tài khoản', t.to_account_id ? accountName(t.to_account_id) : '—', d.to_account_id ? accountName(d.to_account_id) : '—'],
+    ['Ngày giờ', dtText(t.datetime), dtText(dt)],
+    ['Nội dung', t.description || '(trống)', d.description || '(trống)'],
+    ['Ghi chú', t.note || '(trống)', d.note || '(trống)']
+  ];
+  pairs.forEach(function (p) { if (p[1] !== p[2]) out.push(p); });
+  return out;
+}
+function compactWords(v) {
+  if (v >= 1e9) return '≈ ' + trimNum(v / 1e9) + ' tỷ đồng';
+  if (v >= 1e6) return '≈ ' + trimNum(v / 1e6) + ' triệu đồng';
+  if (v >= 1e3) return '≈ ' + trimNum(v / 1e3) + ' nghìn đồng';
+  return v + ' đồng';
+}
+
+/* ---------- Chi tiết giao dịch ---------- */
+function openTxDetail(id) {
+  var sh = openSheet({ title: 'Chi tiết giao dịch', body: '', foot: '<div class="btnrow" id="dtActs"></div>' });
+  var body = sh.querySelector('.sheet-b');
+  regionLoading(body);
+  api('txDetail', { id: id }).then(function (r) {
+    var t = r.tx;
+    function kv(k, v) { return v ? '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + v + '</span></div>' : ''; }
+    var h = '<div class="center" style="margin:4px 0 12px">' + txIcon(t).replace('class="ico', 'style="margin:0 auto 8px;width:48px;height:48px;font-size:24px" class="ico') +
+      '<div class="bigamt">' + txAmountHtml(t) + '</div><div class="muted">' + esc(TYPE_LABEL[t.type]) +
+      (t.status === 'NEEDS_REVIEW' ? ' <span class="tag warn">Cần phân loại</span>' : '') + (t.deleted ? ' <span class="tag bad">Trong thùng rác</span>' : '') + '</div></div>';
+    h += '<div class="card" style="box-shadow:none;border:1px solid var(--line)">';
+    h += kv('Nội dung', esc(t.description));
+    h += kv('Ngày giờ', esc(dtText(t.datetime)));
+    if (t.type === 'INCOME' || t.type === 'EXPENSE') h += kv('Danh mục', esc(catIcon(t.category_id) + ' ' + catName(t.category_id)));
+    if (t.type === 'EXPENSE') h += kv('Phạm vi', esc(SCOPE[t.scope] || '—'));
+    h += kv('Người thực hiện', esc(t.member_id ? memberName(t.member_id) + ' · ' + memberFull(t.member_id) : '—'));
+    if (t.type === 'TRANSFER') { h += kv('Từ tài khoản', esc(accountName(t.account_id))); h += kv('Đến tài khoản', esc(accountName(t.to_account_id))); }
+    else h += kv('Tài khoản', esc(accountName(t.account_id)));
+    h += kv(t.type === 'ADJUST' ? 'Lý do điều chỉnh' : 'Ghi chú', esc(t.note));
+    h += kv('Nguồn dữ liệu', esc(SOURCE[t.source] || t.source));
+    if (t.bank_ref) h += kv('Mã ngân hàng', esc(t.bank_ref));
+    h += kv('Mã giao dịch', '<span class="small">' + esc(t.id) + '</span>');
+    h += kv('Tạo', esc(memberName(t.created_by) + ' · ' + dtText(t.created_at)));
+    if (t.updated_at !== t.created_at) h += kv('Sửa lần cuối', esc(memberName(t.updated_by) + ' · ' + dtText(t.updated_at)));
+    if (t.deleted) { h += kv('Xóa', esc(memberName(t.deleted_by) + ' · ' + dtText(t.deleted_at))); h += kv('Lý do xóa', esc(t.delete_reason)); }
+    h += '</div>';
+    if (r.logs.length) h += '<div class="section-t">Lịch sử thay đổi</div><div class="loglist">' + r.logs.map(logHtml).join('') + '</div>';
+    body.innerHTML = h;
+    var acts = sh.querySelector('#dtActs');
+    if (t.deleted) acts.innerHTML = '<button class="btn" id="dtRestore">Khôi phục giao dịch</button>';
+    else acts.innerHTML = '<button class="btn danger" id="dtDel">' + IC.trash.replace('<svg', '<svg width="18" height="18"') + 'Xóa</button>' + (t.type !== 'ADJUST' ? '<button class="btn" id="dtEdit">' + IC.edit.replace('<svg', '<svg width="18" height="18"') + 'Sửa</button>' : '');
+    var del = sh.querySelector('#dtDel'), ed = sh.querySelector('#dtEdit'), rs = sh.querySelector('#dtRestore');
+    if (del) del.onclick = function () {
+      var where = t.type === 'TRANSFER' ? accountName(t.account_id) + ' → ' + accountName(t.to_account_id) : accountName(t.account_id);
+      askReason('Xóa giao dịch?', 'Giao dịch sẽ chuyển vào Thùng rác, không còn tính vào số dư và thống kê. Có thể khôi phục lại trong Thùng rác.', 'Xóa giao dịch', true,
+        [['Giao dịch', txTitle(t) + ' · ' + money(Math.abs(t.amount))], ['Ngày', dtText(t.datetime)], ['Tài khoản bị ảnh hưởng', where]]).then(function (reason) {
+        api('txDelete', { id: t.id, reason: reason }, { block: true, label: 'Đang xóa…' }).then(function () {
+          toast('Đã chuyển vào Thùng rác.');
+          closeSheet().then(refreshPage);
+        });
+      });
+    };
+    if (ed) ed.onclick = function () { closeSheet().then(function () { openTxForm(t); }); };
+    if (rs) rs.onclick = function () {
+      var where = t.type === 'TRANSFER' ? accountName(t.account_id) + ' → ' + accountName(t.to_account_id) : accountName(t.account_id);
+      confirmBox('Khôi phục giao dịch?', 'Giao dịch sẽ được tính lại vào số dư và thống kê.', 'Khôi phục', false,
+        [['Giao dịch', 'Trong thùng rác', txTitle(t) + ' · ' + money(Math.abs(t.amount))], ['Tài khoản bị ảnh hưởng', '—', where]]).then(function (yes) {
+        if (!yes) return;
+        api('txRestore', { id: t.id }, { block: true, label: 'Đang khôi phục…' }).then(function () {
+          toast('Đã khôi phục giao dịch.');
+          closeSheet().then(refreshPage);
+        });
+      });
+    };
+  }, function () { body.innerHTML = '<div class="empty">Không tải được giao dịch.</div>'; });
+}
+
+/* ---------- Bộ lọc giao dịch ---------- */
+function openTxFilter(onApply) {
+  var f = Object.assign({}, S.txf);
+  var cats = B().categories || [];
+  var sh = openSheet({
+    title: 'Lọc giao dịch',
+    body: '<div class="lbl2">Thời gian</div>' + periodChipsHtml(f.period, true) +
+      '<div class="btnrow" id="flCustom" style="margin-bottom:14px"><input class="inp" type="date" id="flF" value="' + esc(f.from) + '"><input class="inp" type="date" id="flT" value="' + esc(f.to) + '"></div>' +
+      '<div class="field"><label>Người thực hiện</label>' + memberSegHtml(f.member) + '</div>' +
+      '<div class="field"><label for="flType">Loại giao dịch</label><select class="inp" id="flType"><option value="">Tất cả</option>' +
+      ['EXPENSE', 'INCOME', 'TRANSFER', 'ADJUST'].map(function (k) { return '<option value="' + k + '"' + (f.type === k ? ' selected' : '') + '>' + TYPE_LABEL[k] + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="flCat">Danh mục</label><select class="inp" id="flCat"><option value="">Tất cả</option>' +
+      '<optgroup label="Chi tiêu">' + cats.filter(function (c) { return c.kind === 'EXPENSE'; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (f.category === c.id ? ' selected' : '') + '>' + esc(c.icon + ' ' + c.name) + '</option>'; }).join('') + '</optgroup>' +
+      '<optgroup label="Thu nhập">' + cats.filter(function (c) { return c.kind === 'INCOME'; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (f.category === c.id ? ' selected' : '') + '>' + esc(c.icon + ' ' + c.name) + '</option>'; }).join('') + '</optgroup></select></div>' +
+      '<div class="field"><label for="flAcc">Tài khoản</label><select class="inp" id="flAcc"><option value="">Tất cả</option>' +
+      (B().accounts || []).map(function (a) { return '<option value="' + esc(a.id) + '"' + (f.account === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="flSt">Trạng thái</label><select class="inp" id="flSt"><option value="">Tất cả</option><option value="CONFIRMED"' + (f.status === 'CONFIRMED' ? ' selected' : '') + '>Đã xác nhận</option><option value="NEEDS_REVIEW"' + (f.status === 'NEEDS_REVIEW' ? ' selected' : '') + '>Cần phân loại</option></select></div>' +
+      '<div class="errtxt" id="flErr"></div>',
+    foot: '<div class="btnrow"><button class="btn sec" id="flReset">Đặt lại</button><button class="btn" id="flOk">Áp dụng</button></div>'
+  });
+  function showCustom() { sh.querySelector('#flCustom').classList.toggle('hidden', f.period !== 'custom'); }
+  showCustom();
+  sh.querySelectorAll('.chip[data-p]').forEach(function (b) {
+    b.onclick = function () {
+      f.period = b.getAttribute('data-p');
+      sh.querySelectorAll('.chip[data-p]').forEach(function (x) { x.classList.toggle('on', x === b); });
+      if (f.period === 'custom' && !sh.querySelector('#flF').value) { var r = periodRange('month'); sh.querySelector('#flF').value = r.from; sh.querySelector('#flT').value = r.to; }
+      showCustom();
+    };
+  });
+  bindSeg(sh, 'member', function (v) { f.member = v; });
+  sh.querySelector('#flReset').onclick = function () {
+    S.txf = { period: 'month', from: '', to: '', member: '', type: '', category: '', account: '', status: '', q: S.txf.q };
+    closeSheet().then(onApply);
+  };
+  sh.querySelector('#flOk').onclick = function () {
+    if (f.period === 'custom') {
+      f.from = sh.querySelector('#flF').value; f.to = sh.querySelector('#flT').value;
+      if (!f.from || !f.to) return showErr(sh, 'flErr', 'Vui lòng chọn đủ từ ngày và đến ngày.');
+      if (f.from > f.to) return showErr(sh, 'flErr', 'Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.');
+    }
+    f.type = sh.querySelector('#flType').value; f.category = sh.querySelector('#flCat').value;
+    f.account = sh.querySelector('#flAcc').value; f.status = sh.querySelector('#flSt').value;
+    S.txf = f;
+    closeSheet().then(onApply);
+  };
+}
+
+/* ---------- Tài khoản ---------- */
+function openAccountDetail(id) {
+  var a = account(id);
+  if (!a) return;
+  var sh = openSheet({
+    title: a.name,
+    body: '<div class="center" style="margin:6px 0 14px"><div class="muted small">Số dư hiện tại</div><div class="bigamt num' + (a.balance < 0 ? ' neg' : '') + '">' + money(a.balance) + '</div>' + (a.active ? '' : '<span class="tag">Đã ẩn</span>') + '</div>' +
+      '<div class="card" style="box-shadow:none;border:1px solid var(--line)">' +
+      '<div class="kv"><span class="k">Loại</span><span class="v">' + esc(ACC_ICON[a.type] + ' ' + ACC_TYPE[a.type]) + '</span></div>' +
+      '<div class="kv"><span class="k">Chủ sở hữu</span><span class="v">' + esc(ownerName(a.owner)) + '</span></div>' +
+      (a.bank ? '<div class="kv"><span class="k">Ngân hàng / ví</span><span class="v">' + esc(a.bank) + '</span></div>' : '') +
+      (a.account_no ? '<div class="kv"><span class="k">Số tài khoản</span><span class="v">' + esc(a.account_no) + '</span></div>' : '') +
+      '<div class="kv"><span class="k">Số dư ban đầu</span><span class="v num">' + money(a.opening_balance) + '</span></div>' +
+      '<div class="kv"><span class="k">Tiền vào − tiền ra</span><span class="v num">' + moneySigned(a.balance - a.opening_balance) + '</span></div>' +
+      (a.note ? '<div class="kv"><span class="k">Ghi chú</span><span class="v">' + esc(a.note) + '</span></div>' : '') + '</div>',
+    foot: '<div class="btnrow" style="margin-bottom:8px"><button class="btn sec" id="adTx">Xem giao dịch</button><button class="btn sec" id="adEdit">Sửa</button></div>' +
+      (a.active ? '<button class="btn" id="adAdj">' + IC.adjust.replace('<svg', '<svg width="18" height="18"') + 'Điều chỉnh số dư</button>' : '')
+  });
+  sh.querySelector('#adTx').onclick = function () {
+    S.txf = { period: 'all', from: '', to: '', member: '', type: '', category: '', account: a.id, status: '', q: '' };
+    closeSheet().then(function () { go('tx'); });
+  };
+  sh.querySelector('#adEdit').onclick = function () { closeSheet().then(function () { openAccountForm(a.id); }); };
+  var adj = sh.querySelector('#adAdj');
+  if (adj) adj.onclick = function () { closeSheet().then(function () { openAdjustForm(a.id); }); };
+}
+
+function openAccountForm(id) {
+  var a = id ? account(id) : null, isEdit = !!a;
+  a = a || { name: '', type: 'BANK', owner: B().me.id, bank: '', account_no: '', opening_balance: 0, active: true, sort: 0, note: '' };
+  var owners = memberItems().concat([['JOINT', 'Chung']]);
+  var sh = openSheet({
+    title: isEdit ? 'Sửa tài khoản' : 'Thêm tài khoản', full: true,
+    body: '<div class="field"><label for="aName">Tên tài khoản</label><input class="inp" id="aName" maxlength="100" placeholder="Ví dụ: VCB của Vợ" value="' + esc(a.name) + '"></div>' +
+      '<div class="field"><label>Loại</label>' + segHtml('type', [['CASH', 'Tiền mặt'], ['BANK', 'Ngân hàng'], ['EWALLET', 'Ví điện tử']], a.type) + '</div>' +
+      '<div class="field"><label>Chủ sở hữu</label>' + segHtml('owner', owners, a.owner) + '</div>' +
+      '<div class="field"><label for="aBank">Ngân hàng / ví</label><input class="inp" id="aBank" maxlength="100" placeholder="Ví dụ: Vietcombank, MoMo" value="' + esc(a.bank) + '"></div>' +
+      '<div class="field"><label for="aNo">Số tài khoản</label><input class="inp" id="aNo" inputmode="numeric" maxlength="30" value="' + esc(a.account_no) + '"><div class="hint">Dùng để tự nhận giao dịch Vietcombank sau này.</div></div>' +
+      '<div class="field"><label for="aOpen">Số dư ban đầu</label><div class="amount-wrap"><input class="inp" id="aOpen" inputmode="numeric" value="' + group3(a.opening_balance) + '" style="text-align:right;padding-right:40px;font-weight:600"><span class="cur" style="font-size:16px">₫</span></div><div class="hint">Số tiền có trong tài khoản tại thời điểm bắt đầu dùng MoneyFlow.</div></div>' +
+      '<div class="field hidden" id="aRsnWrap"><label for="aRsn">Lý do đổi số dư ban đầu (bắt buộc)</label><input class="inp" id="aRsn" maxlength="500"></div>' +
+      '<div class="field"><label for="aSort">Thứ tự hiển thị</label><input class="inp" id="aSort" inputmode="numeric" value="' + esc(a.sort) + '"></div>' +
+      '<div class="field"><label for="aNote">Ghi chú</label><input class="inp" id="aNote" maxlength="500" value="' + esc(a.note) + '"></div>' +
+      (isEdit ? '<label class="switch"><span>Đang dùng<div class="hint" style="margin:0">Chỉ ẩn được khi số dư bằng 0</div></span><input type="checkbox" id="aAct"' + (a.active ? ' checked' : '') + '></label>' : '') +
+      '<div class="errtxt" id="aErr"></div>',
+    foot: '<button class="btn" id="aSave">Lưu</button>'
+  });
+  bindSeg(sh, 'type', function () { });
+  bindSeg(sh, 'owner', function () { });
+  var op = sh.querySelector('#aOpen');
+  bindMoneyInput(op, false, function (v) { sh.querySelector('#aRsnWrap').classList.toggle('hidden', !isEdit || v === a.opening_balance); });
+  sh.querySelector('#aSave').onclick = function () {
+    var d = {
+      id: isEdit ? a.id : '', name: sh.querySelector('#aName').value.trim(), type: segVal(sh, 'type'), owner: segVal(sh, 'owner'),
+      bank: sh.querySelector('#aBank').value.trim(), account_no: sh.querySelector('#aNo').value.trim(), opening_balance: moneyValue(op),
+      sort: sh.querySelector('#aSort').value.trim() || '0', note: sh.querySelector('#aNote').value.trim(),
+      active: isEdit ? sh.querySelector('#aAct').checked : true, reason: sh.querySelector('#aRsn').value.trim()
+    };
+    if (!d.name) return showErr(sh, 'aErr', 'Vui lòng nhập tên tài khoản.');
+    if (isEdit && d.opening_balance !== a.opening_balance && d.reason.length < 3) return showErr(sh, 'aErr', 'Đổi số dư ban đầu phải nhập lý do (ít nhất 3 ký tự).');
+    function send() {
+      api('accountSave', d, { block: true }).then(function (r) {
+        toast(r.unchanged ? 'Không có thay đổi.' : 'Đã lưu tài khoản.');
+        closeSheet().then(refreshPage);
+      }, function (e) { showErr(sh, 'aErr', e.message); });
+    }
+    var ch = [];
+    if (isEdit && d.opening_balance !== a.opening_balance) {
+      ch.push(['Số dư ban đầu', money(a.opening_balance), money(d.opening_balance)]);
+      ch.push(['Số dư hiện tại', money(a.balance), money(a.balance - a.opening_balance + d.opening_balance)]);
+    }
+    if (isEdit && a.active && !d.active) ch.push(['Trạng thái', 'Đang dùng', 'Ẩn']);
+    if (!ch.length) return send();
+    confirmBox('Lưu thay đổi tài khoản?', 'Thay đổi này ảnh hưởng tới số dư hoặc danh sách tài khoản và được ghi vào nhật ký.', 'Lưu', false, ch)
+      .then(function (yes) { if (yes) send(); });
+  };
+}
+
+function openAdjustForm(id) {
+  var a = account(id);
+  var sh = openSheet({
+    title: 'Điều chỉnh số dư',
+    body: '<p class="muted" style="margin:0 0 12px">Dùng khi số dư trên MoneyFlow khác số dư thật (ví dụ quên ghi tiền mặt). Hệ thống tạo một giao dịch "Điều chỉnh số dư" bằng phần chênh lệch. Giao dịch này không tính vào thu chi.</p>' +
+      '<div class="kv"><span class="k">' + esc(a.name) + ' – số dư hiện tại</span><span class="v num b">' + money(a.balance) + '</span></div>' +
+      '<div class="field" style="margin-top:12px"><label for="jAct">Số dư thực tế</label><div class="amount-wrap"><input class="inp amount-inp" id="jAct" inputmode="numeric" placeholder="0"><span class="cur">₫</span></div><div class="amount-words" id="jDiff"></div></div>' +
+      '<div class="field"><label for="jRsn">Lý do (bắt buộc)</label><textarea class="inp" id="jRsn" maxlength="500" placeholder="Ví dụ: Đếm lại tiền trong ví"></textarea></div><div class="errtxt" id="jErr"></div>',
+    foot: '<button class="btn" id="jSave">Điều chỉnh</button>'
+  });
+  var inp = sh.querySelector('#jAct');
+  setTimeout(function () { inp.focus(); }, 300);
+  bindMoneyInput(inp, true, function (v) {
+    var dif = v - a.balance;
+    sh.querySelector('#jDiff').textContent = inp.value ? (dif === 0 ? 'Đã khớp, không cần điều chỉnh' : 'Chênh lệch: ' + moneySigned(dif)) : '';
+  });
+  sh.querySelector('#jSave').onclick = function () {
+    var v = moneyValue(inp, true), rsn = sh.querySelector('#jRsn').value.trim();
+    if (!inp.value.trim()) return showErr(sh, 'jErr', 'Vui lòng nhập số dư thực tế.');
+    if (v === a.balance) return showErr(sh, 'jErr', 'Số dư thực tế đã khớp, không cần điều chỉnh.');
+    if (rsn.length < 3) return showErr(sh, 'jErr', 'Vui lòng nhập lý do (ít nhất 3 ký tự).');
+    showErr(sh, 'jErr', '');
+    confirmBox('Điều chỉnh số dư?', 'Hệ thống sẽ tạo giao dịch "Điều chỉnh số dư" bằng phần chênh lệch và ghi vào nhật ký.', 'Điều chỉnh', false,
+      [['Số dư ' + a.name, money(a.balance), money(v)], ['Chênh lệch', '—', moneySigned(v - a.balance)], ['Lý do', '—', rsn]]).then(function (yes) {
+      if (!yes) return;
+      api('adjustBalance', { account_id: a.id, actual: v, reason: rsn }, { block: true }).then(function (r) {
+        toast('Đã điều chỉnh: ' + money(r.old_balance) + ' → ' + money(r.new_balance));
+        closeSheet().then(refreshPage);
+      }, function (e) { showErr(sh, 'jErr', e.message); });
+    });
+  };
+}
+
+/* ---------- Danh mục ---------- */
+var EMOJIS = ['🍜', '🍚', '☕', '🛒', '🛍️', '👕', '🛵', '🚗', '⛽', '🚌', '💡', '💧', '📶', '🏠', '🛠️', '💊', '🏥', '🎬', '🎮', '✈️', '🎓', '📚', '👶', '🐶', '🎁', '💄', '💇', '🏋️', '🏦', '📦', '💼', '💰', '📥', '➕', '💸', '📈', '🧾', '❤️', '🙏', '📱'];
+function openCategoryForm(id, kind) {
+  var c = id ? category(id) : null, isEdit = !!c;
+  c = c || { name: '', kind: kind || 'EXPENSE', icon: '📦', active: true, sort: 0 };
+  var icon = c.icon || '📦';
+  var sh = openSheet({
+    title: isEdit ? 'Sửa danh mục' : 'Thêm danh mục', full: true,
+    body: '<div class="field"><label>Loại</label>' + segHtml('kind', [['EXPENSE', 'Chi tiêu'], ['INCOME', 'Thu nhập']], c.kind) + '</div>' +
+      '<div class="field"><label for="cName">Tên danh mục</label><input class="inp" id="cName" maxlength="60" value="' + esc(c.name) + '"></div>' +
+      '<div class="field"><label>Biểu tượng</label><div class="emojigrid">' + EMOJIS.map(function (e) { return '<button type="button" data-e="' + e + '"' + (e === icon ? ' class="on"' : '') + '>' + e + '</button>'; }).join('') + '</div></div>' +
+      '<div class="field"><label for="cSort">Thứ tự hiển thị</label><input class="inp" id="cSort" inputmode="numeric" value="' + esc(c.sort) + '"></div>' +
+      (isEdit ? '<label class="switch"><span>Đang dùng<div class="hint" style="margin:0">Tắt để ẩn khi nhập giao dịch mới</div></span><input type="checkbox" id="cAct"' + (c.active ? ' checked' : '') + '></label>' : '') +
+      '<div class="errtxt" id="cErr"></div>',
+    foot: '<div class="btnrow">' + (isEdit ? '<button class="btn danger" id="cDel">Xóa</button>' : '') + '<button class="btn" id="cSave">Lưu</button></div>'
+  });
+  bindSeg(sh, 'kind', function () { });
+  sh.querySelectorAll('[data-e]').forEach(function (b) {
+    b.onclick = function () { icon = b.getAttribute('data-e'); sh.querySelectorAll('[data-e]').forEach(function (x) { x.classList.toggle('on', x === b); }); };
+  });
+  sh.querySelector('#cSave').onclick = function () {
+    var d = { id: isEdit ? c.id : '', kind: segVal(sh, 'kind'), name: sh.querySelector('#cName').value.trim(), icon: icon, sort: sh.querySelector('#cSort').value.trim() || '0', active: isEdit ? sh.querySelector('#cAct').checked : true };
+    if (!d.name) return showErr(sh, 'cErr', 'Vui lòng nhập tên danh mục.');
+    api('categorySave', d, { block: true }).then(function (r) {
+      toast(r.unchanged ? 'Không có thay đổi.' : 'Đã lưu danh mục.');
+      CAT_KIND = d.kind;
+      closeSheet().then(refreshPage);
+    }, function (e) { showErr(sh, 'cErr', e.message); });
+  };
+  var del = sh.querySelector('#cDel');
+  if (del) del.onclick = function () {
+    confirmBox('Xóa danh mục', 'Xóa danh mục "' + c.name + '"? Chỉ xóa được khi chưa có giao dịch hay ngân sách nào dùng danh mục này.', 'Xóa', true).then(function (y) {
+      if (!y) return;
+      api('categoryDelete', { id: c.id }, { block: true, label: 'Đang xóa…' }).then(function () {
+        toast('Đã xóa danh mục.');
+        closeSheet().then(refreshPage);
+      });
+    });
+  };
+}
+
+/* ---------- Ngân sách ---------- */
+function openBudgetForm(id) {
+  var b = id ? (B().budgets || []).filter(function (x) { return x.id === id; })[0] : null, isEdit = !!b;
+  b = b || { name: '', member_id: '', category_id: '', amount: '', active: true };
+  var cats = B().categories.filter(function (c) { return c.kind === 'EXPENSE' && (c.active || c.id === b.category_id); });
+  var sh = openSheet({
+    title: isEdit ? 'Sửa ngân sách' : 'Thêm ngân sách', full: true,
+    body: '<div class="field"><label>Áp dụng cho</label>' + segHtml('member', [['', 'Cả nhà']].concat(memberItems()), b.member_id) + '</div>' +
+      '<div class="field"><label for="bCat">Danh mục</label><select class="inp" id="bCat"><option value="">Mọi khoản chi</option>' +
+      cats.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === b.category_id ? ' selected' : '') + '>' + esc(c.icon + ' ' + c.name) + '</option>'; }).join('') + '</select></div>' +
+      '<div class="field"><label for="bAmt">Số tiền mỗi tháng</label><div class="amount-wrap"><input class="inp amount-inp" id="bAmt" inputmode="numeric" placeholder="0" value="' + (b.amount ? group3(b.amount) : '') + '"><span class="cur">₫</span></div><div class="amount-words" id="bAmtW"></div></div>' +
+      '<div class="field"><label for="bName">Tên (không bắt buộc)</label><input class="inp" id="bName" maxlength="100" value="' + esc(b.name) + '"><div class="hint" id="bAuto"></div></div>' +
+      (isEdit ? '<label class="switch"><span>Đang áp dụng</span><input type="checkbox" id="bAct"' + (b.active ? ' checked' : '') + '></label>' : '') +
+      '<div class="errtxt" id="bErr"></div>',
+    foot: '<div class="btnrow">' + (isEdit ? '<button class="btn danger" id="bDel">Xóa</button>' : '') + '<button class="btn" id="bSave">Lưu</button></div>'
+  });
+  function auto() { sh.querySelector('#bAuto').textContent = 'Để trống sẽ hiện: ' + budgetLabel({ name: '', member_id: segVal(sh, 'member'), category_id: sh.querySelector('#bCat').value }); }
+  bindSeg(sh, 'member', auto);
+  sh.querySelector('#bCat').addEventListener('change', auto);
+  auto();
+  var amt = sh.querySelector('#bAmt');
+  bindMoneyInput(amt, false, function (v) { sh.querySelector('#bAmtW').textContent = v ? compactWords(v) : ''; });
+  sh.querySelector('#bSave').onclick = function () {
+    var d = { id: isEdit ? b.id : '', member_id: segVal(sh, 'member'), category_id: sh.querySelector('#bCat').value, amount: moneyValue(amt), name: sh.querySelector('#bName').value.trim(), active: isEdit ? sh.querySelector('#bAct').checked : true };
+    if (!(d.amount > 0)) return showErr(sh, 'bErr', 'Vui lòng nhập số tiền lớn hơn 0.');
+    api('budgetSave', d, { block: true }).then(function (r) {
+      toast(r.unchanged ? 'Không có thay đổi.' : 'Đã lưu ngân sách.');
+      closeSheet().then(refreshPage);
+    }, function (e) { showErr(sh, 'bErr', e.message); });
+  };
+  var del = sh.querySelector('#bDel');
+  if (del) del.onclick = function () {
+    confirmBox('Xóa ngân sách', 'Xóa ngân sách "' + budgetLabel(b) + '"? Giao dịch không bị ảnh hưởng.', 'Xóa', true).then(function (y) {
+      if (!y) return;
+      api('budgetDelete', { id: b.id }, { block: true, label: 'Đang xóa…' }).then(function () { toast('Đã xóa ngân sách.'); closeSheet().then(refreshPage); });
+    });
+  };
+}
+
+/* ---------- Thành viên ---------- */
+function openMemberForm(id) {
+  var m = id ? member(id) : null, isEdit = !!m, isMe = m && m.id === B().me.id;
+  m = m || { name: '', role: (B().members || []).some(function (x) { return x.role === 'WIFE'; }) ? 'HUSBAND' : 'WIFE', email: '', bank_holder: '', active: true };
+  var sh = openSheet({
+    title: isEdit ? 'Thành viên' : 'Thêm thành viên', full: true,
+    body: '<div class="field"><label for="mName">Họ tên</label><input class="inp" id="mName" maxlength="50" value="' + esc(m.name) + '"></div>' +
+      '<div class="field"><label>Vai trò</label>' + segHtml('role', [['WIFE', 'Vợ'], ['HUSBAND', 'Chồng']], m.role) + '</div>' +
+      '<div class="field"><label for="mEmail">Email đăng nhập</label><input class="inp" id="mEmail" type="email" inputmode="email" maxlength="120" value="' + esc(m.email) + '"></div>' +
+      '<div class="field"><label for="mBank">Tên người hưởng trên ngân hàng</label><input class="inp" id="mBank" maxlength="80" placeholder="Ví dụ: TRAN THI TRUC QUYNH" value="' + esc(m.bank_holder || '') + '" style="text-transform:uppercase"><div class="hint">In hoa, không dấu – đúng như trên biên lai chuyển tiền Vietcombank.</div></div>' +
+      (isEdit && !isMe ? '<label class="switch"><span>Được đăng nhập<div class="hint" style="margin:0">Tắt để khóa tài khoản này</div></span><input type="checkbox" id="mAct"' + (m.active ? ' checked' : '') + '></label>' : '') +
+      (isEdit ? '<div class="kv"><span class="k">Mã PIN</span><span class="v">' + (m.has_pin ? 'Đã có' : 'Chưa có') + '</span></div>' : '') +
+      '<div class="errtxt" id="mErr"></div>',
+    foot: (isEdit && !isMe ? '<button class="btn sec" id="mCode" style="margin-bottom:8px">Gửi email mã đặt lại PIN</button>' : '') + '<button class="btn" id="mSave">Lưu</button>'
+  });
+  bindSeg(sh, 'role', function () { });
+  sh.querySelector('#mSave').onclick = function () {
+    var act = sh.querySelector('#mAct');
+    var d = { id: isEdit ? m.id : '', name: sh.querySelector('#mName').value.trim(), role: segVal(sh, 'role'), email: sh.querySelector('#mEmail').value.trim(), bank_holder: sh.querySelector('#mBank').value.trim(), active: act ? act.checked : true };
+    if (!d.name) return showErr(sh, 'mErr', 'Vui lòng nhập họ tên.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) return showErr(sh, 'mErr', 'Email không hợp lệ.');
+    function send() {
+      api('memberSave', d, { block: true }).then(function (r) {
+        toast(r.unchanged ? 'Không có thay đổi.' : 'Đã lưu thành viên.');
+        closeSheet().then(refreshPage);
+      }, function (e) { showErr(sh, 'mErr', e.message); });
+    }
+    var ch = [];
+    if (isEdit && d.email.toLowerCase() !== m.email) ch.push(['Email đăng nhập', m.email, d.email.toLowerCase()]);
+    if (isEdit && m.active && !d.active) ch.push(['Được đăng nhập', 'Có', 'Không (khóa)']);
+    if (!ch.length) return send();
+    confirmBox('Lưu thay đổi thành viên?', m.name + ' sẽ bị đăng xuất khỏi mọi máy và phải đăng nhập lại.', 'Lưu', true, ch)
+      .then(function (yes) { if (yes) send(); });
+  };
+  var code = sh.querySelector('#mCode');
+  if (code) code.onclick = function () {
+    api('memberSendCode', { id: m.id }, { block: true, label: 'Đang gửi…' }).then(function (r) { toast(r.message); });
+  };
+}
+
+/* ---------- Đổi mã PIN ---------- */
+function openPinForm() {
+  var sh = openSheet({
+    title: 'Đổi mã PIN',
+    body: '<div class="field"><label for="pOld">Mã PIN hiện tại</label><input class="inp pin-inp" id="pOld" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>' +
+      '<div class="field"><label for="pNew">Mã PIN mới (6 số)</label><input class="inp pin-inp" id="pNew" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>' +
+      '<div class="field"><label for="pNew2">Nhập lại mã PIN mới</label><input class="inp pin-inp" id="pNew2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div>' +
+      '<div class="hint" style="margin:-4px 0 12px">Đổi mã PIN sẽ đăng xuất các máy khác của bạn.</div><div class="errtxt" id="pErr"></div>',
+    foot: '<button class="btn" id="pSave">Đổi mã PIN</button>'
+  });
+  ['pOld', 'pNew', 'pNew2'].forEach(function (k) { var i = sh.querySelector('#' + k); i.addEventListener('input', function () { i.value = i.value.replace(/\D/g, '').slice(0, 6); }); });
+  sh.querySelector('#pSave').onclick = function () {
+    var o = sh.querySelector('#pOld').value, n = sh.querySelector('#pNew').value, n2 = sh.querySelector('#pNew2').value;
+    if (o.length !== 6 || n.length !== 6) return showErr(sh, 'pErr', 'Mã PIN gồm đúng 6 chữ số.');
+    if (n !== n2) return showErr(sh, 'pErr', 'Hai lần nhập mã PIN mới không giống nhau.');
+    if (n === o) return showErr(sh, 'pErr', 'Mã PIN mới phải khác mã hiện tại.');
+    api('changePin', { old_pin: o, pin: n }, { block: true, silentError: true }).then(function (r) {
+      saveToken(r.token);
+      toast('Đã đổi mã PIN.');
+      closeSheet();
+    }, function (e) { showErr(sh, 'pErr', e.message); });
+  };
+}
+
+/* ---------- Khóa theo ngày ---------- */
+PAGES.lock = {
+  render: function (main) {
+    var me = {};
+    try { me = JSON.parse(localStorage.getItem('mf_me') || '{}') || {}; } catch (e) { }
+    main.innerHTML = '<div class="login"><div class="logo">' + IC.logo + '</div>' +
+      '<h1 style="font-size:21px">Xin chào' + (me.name ? ', ' + esc(me.name) : '') + '</h1>' +
+      '<div class="tag2">Nhập mã PIN để mở khóa MoneyFlow hôm nay</div>' +
+      pinBoxHtml('ulPin') +
+      '<div class="errtxt" id="ulErr"></div><button class="btn" id="ulGo">Mở khóa</button>' +
+      '<button class="linkbtn" id="ulOut">Đăng nhập tài khoản khác</button></div>';
+    var pb = bindPinBox(main, 'ulPin', function () { submit(); });
+    var pin = pb.input;
+    setTimeout(pb.focus, 50);
+    function submit() {
+      if (S.busy) return;
+      if (pin.value.length !== 6) { pb.focus(); return showErr(main, 'ulErr', 'Mã PIN gồm 6 chữ số.'); }
+      showErr(main, 'ulErr', '');
+      api('unlock', { pin: pin.value }, { block: true, label: 'Đang mở khóa…', silentError: true }).then(function (r) {
+        saveToken(r.token);
+        try { localStorage.setItem('mf_me', JSON.stringify(r.me)); } catch (e) { }
+        S.boot = null; S.dashKey = null;
+        go('home', {}, true);
+      }, function (e) { pb.error(); showErr(main, 'ulErr', e.message); });
+    }
+    main.querySelector('#ulGo').onclick = submit;
+    main.querySelector('#ulOut').onclick = function () { logout(true); };
+  }
+};
+</script>

@@ -1,0 +1,113 @@
+<script>
+/* =====================================================================
+   Biểu đồ nhẹ bằng SVG/HTML (không thư viện ngoài).
+   - Cột nhóm Thu/Chi theo tháng: chú giải, chạm/rê để xem số, có bảng số liệu.
+   - Thanh ngang 1 màu: chi theo danh mục / theo thành viên, số ở đầu thanh.
+   ===================================================================== */
+var SERIES = { income: { name: 'Thu', color: 'var(--s1)', hex: '#257de0' }, expense: { name: 'Chi', color: 'var(--s2)', hex: '#f47230' } };
+
+function niceMax(v) {
+  if (v <= 0) return 1000000;
+  var p = Math.pow(10, Math.floor(Math.log10(v)));
+  var steps = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  for (var i = 0; i < steps.length; i++) if (steps[i] * p >= v) return steps[i] * p;
+  return 10 * p;
+}
+
+function barPath(x, y, w, h, r) {
+  if (h <= 0) return '';
+  r = Math.min(r, h, w / 2);
+  return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y +
+    'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+}
+
+/* data: [{month, income, expense}] */
+function columnChart(el, data) {
+  el.classList.add('chart');
+  el._draw = function () {
+    var W = Math.max(el.clientWidth, 260), H = 190;
+    var padL = 44, padR = 6, padT = 12, padB = 24;
+    var pw = W - padL - padR, ph = H - padT - padB;
+    var max = niceMax(Math.max.apply(null, data.map(function (d) { return Math.max(d.income, d.expense); }).concat([0])));
+    var n = data.length, band = pw / n;
+    var bw = Math.max(6, Math.min(22, (band - 14) / 2));
+    var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Thu và chi theo tháng">';
+    for (var t = 0; t <= 4; t++) {
+      var val = max * t / 4, y = padT + ph - ph * t / 4;
+      s += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" stroke="' + (t === 0 ? '#c2c2c2' : '#e7e7e7') + '" stroke-width="1"/>';
+      s += '<text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="11" fill="#666">' + esc(compact(val)) + '</text>';
+    }
+    data.forEach(function (d, i) {
+      var cx = padL + band * i + band / 2;
+      s += '<rect class="hl" data-i="' + i + '" x="' + (padL + band * i + 2) + '" y="' + padT + '" width="' + (band - 4) + '" height="' + ph + '" rx="6" fill="transparent"/>';
+      var hi = ph * d.income / max, he = ph * d.expense / max;
+      s += '<path d="' + barPath(cx - bw - 1, padT + ph - hi, bw, hi, 4) + '" fill="' + SERIES.income.hex + '"/>';
+      s += '<path d="' + barPath(cx + 1, padT + ph - he, bw, he, 4) + '" fill="' + SERIES.expense.hex + '"/>';
+      s += '<text x="' + cx + '" y="' + (H - 6) + '" text-anchor="middle" font-size="11.5" fill="#666">' + esc(monthShort(d.month)) + '</text>';
+    });
+    s += '</svg><div class="tip hidden"></div>';
+    el.innerHTML = s;
+    var tip = el.querySelector('.tip'), svg = el.querySelector('svg');
+    function show(i) {
+      var d = data[i];
+      el.querySelectorAll('.hl').forEach(function (r) { r.setAttribute('fill', +r.getAttribute('data-i') === i ? '#f1f3f6' : 'transparent'); });
+      tip.innerHTML = '<div class="h">' + esc(monthText(d.month)) + '</div>' +
+        '<div class="r"><span><i style="background:' + SERIES.income.hex + '"></i>Thu</span><b>' + money(d.income) + '</b></div>' +
+        '<div class="r"><span><i style="background:' + SERIES.expense.hex + '"></i>Chi</span><b>' + money(d.expense) + '</b></div>' +
+        '<div class="r"><span>Chênh lệch</span><b>' + moneySigned(d.income - d.expense) + '</b></div>';
+      tip.classList.remove('hidden');
+      var scale = el.clientWidth / W;
+      var x = (padL + band * i + band / 2) * scale;
+      var half = tip.offsetWidth / 2;
+      x = Math.max(half, Math.min(el.clientWidth - half, x));
+      tip.style.left = x + 'px';
+      tip.style.top = '-6px';
+      tip.style.transform = 'translate(-50%,-100%)';
+    }
+    function hide() { tip.classList.add('hidden'); el.querySelectorAll('.hl').forEach(function (r) { r.setAttribute('fill', 'transparent'); }); }
+    function idxFromEvent(e) {
+      var rect = svg.getBoundingClientRect();
+      var x = (e.clientX - rect.left) * W / rect.width - padL;
+      var i = Math.floor(x / band);
+      return i >= 0 && i < n ? i : -1;
+    }
+    svg.addEventListener('pointermove', function (e) { var i = idxFromEvent(e); if (i >= 0) show(i); else hide(); });
+    svg.addEventListener('pointerdown', function (e) { var i = idxFromEvent(e); if (i >= 0) show(i); });
+    svg.addEventListener('pointerleave', function (e) { if (e.pointerType === 'mouse') hide(); });
+    el._hide = hide;
+  };
+  el._draw();
+}
+
+window.addEventListener('resize', function () {
+  document.querySelectorAll('.chart').forEach(function (c) { if (c._draw) c._draw(); });
+});
+document.addEventListener('pointerdown', function (e) {
+  document.querySelectorAll('.chart').forEach(function (c) { if (c._hide && !c.contains(e.target)) c._hide(); });
+});
+
+function legendHtml() {
+  return '<div class="legend"><span><i style="background:' + SERIES.income.hex + '"></i>Thu</span><span><i style="background:' + SERIES.expense.hex + '"></i>Chi</span></div>';
+}
+
+function monthlyTable(data) {
+  var h = '<table class="dt"><thead><tr><th>Tháng</th><th>Thu</th><th>Chi</th><th>Chênh lệch</th></tr></thead><tbody>';
+  data.slice().reverse().forEach(function (d) {
+    h += '<tr><td>' + esc(monthText(d.month)) + '</td><td>' + esc(group3(d.income)) + '</td><td>' + esc(group3(d.expense)) + '</td><td>' + (d.income - d.expense < 0 ? '−' : '') + esc(group3(d.income - d.expense)) + '</td></tr>';
+  });
+  return h + '</tbody></table><div class="hint">Đơn vị: đồng (₫)</div>';
+}
+
+/* rows: [{label, icon, value}] → thanh ngang 1 màu, số tiền + % ở dòng nhãn */
+function hbarsHtml(rows, total) {
+  if (!rows.length) return '<div class="empty" style="padding:18px">Chưa có khoản chi trong khoảng này.</div>';
+  var max = Math.max.apply(null, rows.map(function (r) { return r.value; }));
+  return rows.map(function (r) {
+    var pct = total > 0 ? Math.round(r.value * 1000 / total) / 10 : 0;
+    var w = max > 0 ? Math.max(1, r.value * 100 / max) : 0;
+    return '<div class="hbar"><div class="l"><span class="n">' + (r.icon ? esc(r.icon) + ' ' : '') + esc(r.label) + '</span>' +
+      '<span class="amt">' + money(r.value) + ' <span class="muted xs">' + String(pct).replace('.', ',') + '%</span></span></div>' +
+      '<div class="bar"><i style="width:' + w + '%"></i></div></div>';
+  }).join('');
+}
+</script>

@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f6f9">
+<title>MoneyFlow</title>
+<?!= include('css'); ?>
+</head>
+<body>
+<div id="app">
+  <nav class="sidenav hidden" aria-label="Điều hướng">
+    <div class="brandrow"><span class="ico t-tr" style="width:34px;height:34px" id="sideLogo"></span>MoneyFlow</div>
+    <button class="addbtn" data-act="add"><span data-ic="plus"></span>Thêm giao dịch</button>
+    <button data-nav="home"><span data-ic="home"></span>Tổng quan</button>
+    <button data-nav="tx"><span data-ic="list"></span>Giao dịch</button>
+    <button data-nav="budgets"><span data-ic="budget"></span>Ngân sách</button>
+    <button data-nav="accounts"><span data-ic="wallet"></span>Tài khoản</button>
+    <button data-nav="reports"><span data-ic="chart"></span>Báo cáo</button>
+    <button data-nav="more"><span data-ic="more"></span>Khác</button>
+  </nav>
+  <header class="topbar hidden">
+    <button class="iconbtn back hidden" aria-label="Quay lại" data-ic="back"></button>
+    <h1></h1>
+    <div class="acts"></div>
+  </header>
+  <main id="main"></main>
+  <nav class="bottomnav hidden" aria-label="Điều hướng">
+    <button data-nav="home"><span data-ic="home"></span>Tổng quan</button>
+    <button data-nav="tx"><span data-ic="list"></span>Giao dịch</button>
+    <button class="fab" data-act="add" aria-label="Thêm giao dịch"><span data-ic="plus"></span></button>
+    <button data-nav="budgets"><span data-ic="budget"></span>Ngân sách</button>
+    <button data-nav="more"><span data-ic="more"></span>Khác</button>
+  </nav>
+</div>
+<div id="overlay"><div class="box"><div class="spin"></div><span class="lbl">Đang lưu…</span></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<?!= include('js_core'); ?>
+<?!= include('js_charts'); ?>
+<?!= include('js_pages'); ?>
+<?!= include('js_forms'); ?>
+<script>
+(function start() {
+  document.querySelectorAll('[data-ic]').forEach(function (el) { el.innerHTML = IC[el.getAttribute('data-ic')] || ''; });
+  document.getElementById('sideLogo').innerHTML = IC.logo;
+  document.querySelectorAll('[data-nav]').forEach(function (b) {
+    b.onclick = function () { var p = b.getAttribute('data-nav'); if (p !== S.page) go(p); };
+  });
+  document.querySelectorAll('[data-act="add"]').forEach(function (b) { b.onclick = function () { openTxForm(); }; });
+  document.querySelector('.topbar .back').onclick = navBack;
+  loadToken();
+  if (S.token) go('home', {}, true); else go('login', {}, true);
+})();
+</script>
+</body>
+</html>

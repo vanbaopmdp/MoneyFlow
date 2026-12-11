@@ -91,7 +91,7 @@ Các sheet: Members, Accounts, Transactions, Categories, Budgets, Settings, Tran
 Mỗi sheet có dòng tiêu đề cố định, cột mã định danh duy nhất. Thiết kế để thêm cột mới không làm hỏng dữ liệu cũ.
 
 ## 11. Tích hợp Vietcombank (giai đoạn 6)
-Nguồn dữ liệu:
+Nguồn dữ liệu (cập nhật 11/12/2026: VCB chỉ gửi email khi TRỪ tiền; tiền vào nhập tay – xem docs/VCB_MAU_EMAIL.md):
 - (a) Thông báo biến động số dư VCB Digibank trên Android. Chuyển tiếp bằng app miễn phí (ví dụ MacroDroid) tới địa chỉ web của GAS (doPost), có kèm mã bí mật.
 - (b) Email biên lai VCB. GAS đọc Gmail theo lịch tự chạy (trigger). Cần kiểm chứng VCB có gửi email này cho tài khoản của gia đình hay không.
 
