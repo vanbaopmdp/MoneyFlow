@@ -1,6 +1,6 @@
 {
   "_ghi_chu": "scriptId lấy ở Project Settings trong GAS. deploymentId là Deployment ID của bản web app đang chạy (Deploy > Manage deployments); điền xong thì deploy mới được phép chạy. Tên project trùng tên thư mục trong projects/.",
   "projects": {
-    "moneyflow": { "scriptId": "1MPfsB2ARBclpeB-f0qR-CziwI7ie-W9KIxdPjO5aiI8eYhOA3NlY4gtc", "deploymentId": "" }
+    "moneyflow": { "scriptId": "13kf3Q3UAHCYN-k-2a6PfD5JyGe_a_c3oxNFEprP9ccw-IWzAOCrVukS9", "deploymentId": "AKfycbxhTaqZXX-CmbCsSpx7PE12XixDkF5jLPxligBOsrE4wpPTCyhC-I3LVIB5torR9ydS" }
   }
 }

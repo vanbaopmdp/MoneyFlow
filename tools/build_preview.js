@@ -6,7 +6,7 @@
 var fs = require('fs');
 var path = require('path');
 var ROOT = path.join(__dirname, '..');
-var SRC = path.join(ROOT, 'src');
+var SRC = path.join(ROOT, 'projects', 'moneyflow');
 var OUT = path.join(ROOT, 'test');
 var SERVER_FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Api.gs'];
 

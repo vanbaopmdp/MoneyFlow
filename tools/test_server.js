@@ -8,7 +8,7 @@ var path = require('path');
 var vm = require('vm');
 var createGasMock = require('./mock_gas.js').createGasMock;
 
-var SRC = path.join(__dirname, '..', 'src');
+var SRC = path.join(__dirname, '..', 'projects', 'moneyflow');
 var FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Api.gs'];
 
 function boot() {

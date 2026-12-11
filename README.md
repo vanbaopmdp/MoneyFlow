@@ -11,9 +11,9 @@ Web App quản lý tài chính gia đình cho 2 thành viên (Vợ và Chồng),
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `src/` | Mã đẩy lên Apps Script (clasp rootDir) |
-| `src/*.gs` | Máy chủ: `Config` cấu trúc, `Db` đọc/ghi Sheets, `Ledger` tính số dư (thuần), `Auth` đăng nhập + khóa ngày, `Tx` giao dịch / dashboard / báo cáo, `Manage` tài khoản / danh mục / ngân sách / thành viên / cài đặt, `Backup` sao lưu, `Setup` cài đặt ban đầu, `Api` cổng lệnh |
-| `src/*.html` | Giao diện: `index` khung, `css`, `js_core` lõi, `js_charts` biểu đồ, `js_pages` màn hình, `js_forms` biểu mẫu |
+| `projects/moneyflow/` | Mã đẩy lên Apps Script (clasp rootDir; push vào `main` là GitHub tự deploy, xem [docs/TRIEN_KHAI.md](docs/TRIEN_KHAI.md)) |
+| `projects/moneyflow/*.gs` | Máy chủ: `Config` cấu trúc, `Db` đọc/ghi Sheets, `Ledger` tính số dư (thuần), `Auth` đăng nhập + khóa ngày, `Tx` giao dịch / dashboard / báo cáo, `Manage` tài khoản / danh mục / ngân sách / thành viên / cài đặt, `Backup` sao lưu, `Setup` cài đặt ban đầu, `Api` cổng lệnh |
+| `projects/moneyflow/*.html` | Giao diện: `index` khung, `css`, `js_core` lõi, `js_charts` biểu đồ, `js_pages` màn hình, `js_forms` biểu mẫu |
 | `tools/` | Test và bản xem thử (không đẩy lên) |
 | `test/` | Kết quả test, ảnh chụp (không đưa vào git) |
 
