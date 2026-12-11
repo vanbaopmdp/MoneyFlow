@@ -94,7 +94,9 @@ function txSave_(me, d) {
   upd.updated_by = me.id; upd.updated_at = ts; upd.rev = (Number(old.rev) || 0) + 1;
   var res = update_('Transactions', upd);
   log_(me.id, 'UPDATE', 'TX', old.id, changes, str_(d.reason, LIMITS.maxText, 'Lý do'));
-  return { tx: pub_(res) };
+  /* Giao dịch từ biên lai VCB vừa được phân loại: tự gắn cho các giao dịch còn chờ cùng người nhận. */
+  var spread = old.bank_ref ? vcbAutoSpread_(me, res) : 0;
+  return { tx: pub_(res), auto_spread: spread };
 }
 
 function txSnapshot_(t) {

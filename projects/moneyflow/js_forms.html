@@ -51,6 +51,7 @@ function openTxForm(tx) {
   var sh = openSheet({
     title: isEdit ? 'Sửa giao dịch' : 'Thêm giao dịch', full: true,
     body: (t.status === 'NEEDS_REVIEW' ? '<div class="banner">⚠️ Giao dịch đang chờ phân loại. Bấm Lưu để xác nhận.</div>' : '') +
+      (t.status === 'AUTO' ? '<div class="banner">🤖 App tự gắn danh mục theo lần trước cùng người nhận. Sai thì chọn lại rồi Lưu.</div>' : '') +
       '<div class="field">' + segHtml('type', [['EXPENSE', 'Chi tiêu'], ['INCOME', 'Thu nhập'], ['TRANSFER', 'Chuyển khoản']], t.type, 'lg') + '</div>' +
       '<div class="field"><label for="fAmt">Số tiền</label><div class="amount-wrap"><input class="inp amount-inp" id="fAmt" inputmode="numeric" autocomplete="off" placeholder="0" value="' + (t.amount ? group3(t.amount) : '') + '"><span class="cur">₫</span></div><div class="amount-words" id="fAmtW"></div></div>' +
       '<div class="field" id="fCatWrap"><label>Danh mục</label><div class="catgrid" id="fCats"></div></div>' +
@@ -126,7 +127,7 @@ function openTxForm(tx) {
     send();
     function send() { go2().then(function (r) {
       try { localStorage.setItem('mf_lastacc', d.account_id); } catch (e) { }
-      toast(r.unchanged ? 'Không có thay đổi.' : isEdit ? 'Đã lưu thay đổi.' : 'Đã thêm giao dịch.');
+      toast(r.unchanged ? 'Không có thay đổi.' : isEdit ? 'Đã lưu thay đổi.' + (r.auto_spread ? ' Tự gắn thêm ' + r.auto_spread + ' giao dịch cùng người nhận.' : '') : 'Đã thêm giao dịch.');
       closeSheet().then(refreshPage);
     }, function (e) { showErr(sh, 'fErr', e.message); }); }
   };
@@ -168,7 +169,7 @@ function openTxDetail(id) {
     function kv(k, v) { return v ? '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + v + '</span></div>' : ''; }
     var h = '<div class="center" style="margin:4px 0 12px">' + txIcon(t).replace('class="ico', 'style="margin:0 auto 8px;width:48px;height:48px;font-size:24px" class="ico') +
       '<div class="bigamt">' + txAmountHtml(t) + '</div><div class="muted">' + esc(TYPE_LABEL[t.type]) +
-      (t.status === 'NEEDS_REVIEW' ? ' <span class="tag warn">Cần phân loại</span>' : '') + (t.deleted ? ' <span class="tag bad">Trong thùng rác</span>' : '') + '</div></div>';
+      (t.status === 'NEEDS_REVIEW' ? ' <span class="tag warn">Cần phân loại</span>' : t.status === 'AUTO' ? ' <span class="tag auto">Tự phân loại</span>' : '') + (t.deleted ? ' <span class="tag bad">Trong thùng rác</span>' : '') + '</div></div>';
     h += '<div class="card" style="box-shadow:none;border:1px solid var(--line)">';
     h += kv('Nội dung', esc(t.description));
     h += kv('Ngày giờ', esc(dtText(t.datetime)));
@@ -232,7 +233,7 @@ function openTxFilter(onApply) {
       '<optgroup label="Thu nhập">' + cats.filter(function (c) { return c.kind === 'INCOME'; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (f.category === c.id ? ' selected' : '') + '>' + esc(c.icon + ' ' + c.name) + '</option>'; }).join('') + '</optgroup></select></div>' +
       '<div class="field"><label for="flAcc">Tài khoản</label><select class="inp" id="flAcc"><option value="">Tất cả</option>' +
       (B().accounts || []).map(function (a) { return '<option value="' + esc(a.id) + '"' + (f.account === a.id ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="field"><label for="flSt">Trạng thái</label><select class="inp" id="flSt"><option value="">Tất cả</option><option value="CONFIRMED"' + (f.status === 'CONFIRMED' ? ' selected' : '') + '>Đã xác nhận</option><option value="NEEDS_REVIEW"' + (f.status === 'NEEDS_REVIEW' ? ' selected' : '') + '>Cần phân loại</option></select></div>' +
+      '<div class="field"><label for="flSt">Trạng thái</label><select class="inp" id="flSt"><option value="">Tất cả</option><option value="CONFIRMED"' + (f.status === 'CONFIRMED' ? ' selected' : '') + '>Đã xác nhận</option><option value="NEEDS_REVIEW"' + (f.status === 'NEEDS_REVIEW' ? ' selected' : '') + '>Cần phân loại</option><option value="AUTO"' + (f.status === 'AUTO' ? ' selected' : '') + '>Tự phân loại</option></select></div>' +
       '<div class="errtxt" id="flErr"></div>',
     foot: '<div class="btnrow"><button class="btn sec" id="flReset">Đặt lại</button><button class="btn" id="flOk">Áp dụng</button></div>'
   });

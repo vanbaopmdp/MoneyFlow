@@ -89,7 +89,7 @@ var ENUM = {
   catKind: { INCOME: 'Thu nhập', EXPENSE: 'Chi tiêu' },
   scope: { PERSONAL: 'Cá nhân', FAMILY: 'Gia đình' },
   source: { MANUAL: 'Nhập tay', VCB_NOTI: 'VCB thông báo', VCB_EMAIL: 'VCB email' },
-  status: { CONFIRMED: 'Đã xác nhận', NEEDS_REVIEW: 'Cần phân loại' },
+  status: { CONFIRMED: 'Đã xác nhận', NEEDS_REVIEW: 'Cần phân loại', AUTO: 'Tự phân loại' },
   planStatus: { TODO: 'Chưa mua', BOUGHT: 'Đã mua' }
 };
 

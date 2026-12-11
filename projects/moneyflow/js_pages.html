@@ -169,8 +169,10 @@ function txAmountHtml(t) {
 function txRowHtml(t, withDate) {
   var tag = t.status === 'NEEDS_REVIEW' ? '<span class="tag warn">Cần phân loại</span>' : '';
   if (t.deleted) tag = '<span class="tag bad">Đã xóa</span>';
+  /* Nhãn Tự phân loại ở đầu dòng 2: tiêu đề giao dịch VCB thường dài, nhãn đặt sau tiêu đề sẽ bị cắt mất */
+  var auto = t.status === 'AUTO' && !t.deleted ? '<span class="tag auto">Tự phân loại</span>' : '';
   return '<button class="row" data-tx="' + esc(t.id) + '">' + txIcon(t) +
-    '<div class="mid"><div class="t1">' + esc(txTitle(t)) + tag + '</div><div class="t2">' + esc(txSub(t, withDate)) + '</div></div>' +
+    '<div class="mid"><div class="t1">' + esc(txTitle(t)) + tag + '</div><div class="t2">' + auto + esc(txSub(t, withDate)) + '</div></div>' +
     '<div class="end">' + txAmountHtml(t) + (t.type === 'TRANSFER' ? '<div class="t2">Nội bộ</div>' : '') + '</div></button>';
 }
 function bindTxRows(root, list) {
