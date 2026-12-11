@@ -1,0 +1,53 @@
+name: Pull from Google Apps Script
+
+# Kéo code hiện có trên GAS về projects/<tên>/ rồi commit vào repo.
+# Chạy bước này TRƯỚC lần deploy đầu tiên để không ghi đè mất code đang chạy trên GAS.
+on:
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'Tên project (moneyflow) hoặc "all"'
+        required: true
+        default: all
+
+permissions:
+  contents: write
+
+jobs:
+  pull:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pull from Apps Script
+        env:
+          GAS_CLIENT_ID: ${{ secrets.GAS_CLIENT_ID }}
+          GAS_CLIENT_SECRET: ${{ secrets.GAS_CLIENT_SECRET }}
+          GAS_REFRESH_TOKEN: ${{ secrets.GAS_REFRESH_TOKEN }}
+          PROJECT: ${{ github.event.inputs.project }}
+        run: |
+          if [ -z "$GAS_REFRESH_TOKEN" ]; then
+            echo "::error::Chưa cấu hình GitHub Secrets. Xem README.md"
+            exit 1
+          fi
+          if [ "$PROJECT" = "all" ]; then
+            names=$(node -e 'const p=require("./projects.json").projects;console.log(Object.keys(p).filter(k=>p[k].scriptId).join(" "))')
+          else
+            names="$PROJECT"
+          fi
+          for n in $names; do
+            node gas-push.mjs pull "$n"
+          done
+      - name: Commit changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add projects
+          if git diff --cached --quiet; then
+            echo "Không có thay đổi."
+          else
+            git commit -m "Pull code from Google Apps Script"
+            git push
+          fi

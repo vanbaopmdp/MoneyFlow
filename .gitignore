@@ -1,0 +1,7 @@
+# Hệ thống tự đẩy GAS (gas-push.mjs): khoá đăng nhập Google, KHÔNG BAO GIỜ đưa lên git
+config.json
+.gas-token.json
+.env
+.env.*
+node_modules/
+.DS_Store

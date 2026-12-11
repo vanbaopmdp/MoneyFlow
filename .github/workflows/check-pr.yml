@@ -1,0 +1,19 @@
+name: Check pull request
+
+# Kiểm tra nhanh trước khi merge vào main: cấu trúc project, appsscript.json hợp lệ. Không gọi Google.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "projects/**"
+      - "projects.json"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node gas-push.mjs check

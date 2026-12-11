@@ -1,0 +1,111 @@
+name: Deploy to Google Apps Script
+
+# Khi code được merge/push vào main và có thay đổi trong projects/<tên>/:
+#   1. đồng bộ code của project đó sang GAS
+#   2. tạo version mới và cập nhật deployment web app đang chạy (URL không đổi)
+#   3. gửi email kết quả
+# Chỉ project có thay đổi mới được deploy. Mỗi project chạy riêng, project này lỗi không chặn project kia.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "projects/**"
+  workflow_dispatch:
+    inputs:
+      project:
+        description: 'Tên project (moneyflow) hoặc "all"'
+        required: true
+        default: all
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      projects: ${{ steps.detect.outputs.projects }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Detect changed projects
+        id: detect
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          PROJECT: ${{ github.event.inputs.project }}
+        run: node scripts/detect-changes.mjs
+
+  deploy:
+    needs: detect
+    if: ${{ needs.detect.outputs.projects != '[]' && needs.detect.outputs.projects != '' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        project: ${{ fromJson(needs.detect.outputs.projects) }}
+    # Không cho hai lần deploy cùng một project chạy chồng nhau
+    concurrency:
+      group: gas-deploy-${{ matrix.project }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check structure
+        run: node gas-push.mjs check "${{ matrix.project }}"
+
+      - name: Push to Apps Script
+        id: push
+        env:
+          GAS_CLIENT_ID: ${{ secrets.GAS_CLIENT_ID }}
+          GAS_CLIENT_SECRET: ${{ secrets.GAS_CLIENT_SECRET }}
+          GAS_REFRESH_TOKEN: ${{ secrets.GAS_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$GAS_REFRESH_TOKEN" ]; then
+            echo "::error::Chưa cấu hình GitHub Secrets (GAS_CLIENT_ID, GAS_CLIENT_SECRET, GAS_REFRESH_TOKEN)."
+            exit 1
+          fi
+          node gas-push.mjs push "${{ matrix.project }}"
+
+      # Tắt bằng repository variable GAS_AUTO_DEPLOY = false (khi đó chỉ đẩy code, không đổi bản đang chạy).
+      - name: Deploy web app
+        id: deploy
+        if: ${{ vars.GAS_AUTO_DEPLOY != 'false' }}
+        env:
+          GAS_CLIENT_ID: ${{ secrets.GAS_CLIENT_ID }}
+          GAS_CLIENT_SECRET: ${{ secrets.GAS_CLIENT_SECRET }}
+          GAS_REFRESH_TOKEN: ${{ secrets.GAS_REFRESH_TOKEN }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          SHA: ${{ github.sha }}
+        # Mô tả = dòng đầu của mô tả commit (chạy tay thì "chạy tay <mã commit>")
+        run: |
+          first="$(printf '%s\n' "$COMMIT_MSG" | head -n 1)"
+          export GAS_DEPLOY_DESC="${first:-chạy tay ${SHA:0:7}}"
+          node gas-push.mjs deploy "${{ matrix.project }}"
+
+      # Gửi email kết quả (cả khi thành công lẫn thất bại).
+      # Cần secrets MAIL_USERNAME và MAIL_APP_PASSWORD. Người nhận mặc định appdesktop.admin@gmail.com,
+      # đổi bằng repository variable MAIL_TO. Tắt bằng GAS_NOTIFY_EMAIL = false.
+      - name: Send result email
+        if: ${{ always() && vars.GAS_NOTIFY_EMAIL != 'false' }}
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_APP_PASSWORD: ${{ secrets.MAIL_APP_PASSWORD }}
+          MAIL_TO: ${{ vars.MAIL_TO || 'appdesktop.admin@gmail.com' }}
+          PROJECT: ${{ matrix.project }}
+          PUSH_RESULT: ${{ steps.push.outcome }}
+          DEPLOY_RESULT: ${{ steps.deploy.outcome }}
+          WEB_URL: ${{ steps.deploy.outputs.url }}
+          WEB_VERSION: ${{ steps.deploy.outputs.version }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          ACTOR: ${{ github.actor }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: node notify-mail.mjs
