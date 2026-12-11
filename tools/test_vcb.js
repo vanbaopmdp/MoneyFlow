@@ -8,7 +8,7 @@ var vm = require('vm');
 var createGasMock = require('./mock_gas.js').createGasMock;
 
 var SRC = path.join(__dirname, '..', 'projects', 'moneyflow');
-var FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
+var FILES = ['Config.gs', 'Db.gs', 'Ledger.gs', 'Auth.gs', 'Tx.gs', 'Manage.gs', 'Plan.gs', 'Backup.gs', 'Setup.gs', 'Mail.gs', 'Api.gs'];
 
 var mock = createGasMock();
 var G = Object.assign({ console: { log: function () { }, error: function () { } }, JSON: JSON, Math: Math }, mock.globals);
@@ -197,6 +197,77 @@ try {
 
   sec('11. Công tắc tự động');
   eq(withLock(function () { return G.getSetting_('vcb_auto_create'); }), 'FALSE', 'mặc định tắt: docMailVcb không tự tạo giao dịch');
+
+  sec('13. Tự phân loại theo người nhận');
+  var CAT = withLock(function () { var m = {}; G.rows_('Categories').forEach(function (c) { m[c.name] = c.id; }); return m; });
+  function byRef(o) { return txs().filter(function (t) { return t.bank_ref === o; })[0]; }
+  function userSave(t, cat, scope) {
+    return withLock(function () {
+      return G.txSave_(H, { id: t.id, rev: t.rev, type: 'EXPENSE', datetime: t.datetime, amount: t.amount, account_id: t.account_id, member_id: t.member_id,
+        category_id: cat, scope: scope || 'FAMILY', description: t.description, note: t.note });
+    });
+  }
+  var BUN = { debit: '9335056407', remit: 'TO VAN BAO', credit: '777001', ben: 'BUN BO HUE CO BA' };
+  addMail(Object.assign({ date: '07:00 Thứ Tư 09/12/2026', order: '9100000001', amount: '50,000 VND' }, BUN));
+  addMail(Object.assign({ date: '07:10 Thứ Năm 10/12/2026', order: '9100000002', amount: '55,000 VND' }, BUN));
+  run();
+  eq([byRef('9100000001').status, byRef('9100000001').category_id], ['NEEDS_REVIEW', ''], 'người nhận mới (chưa có lịch sử) → vẫn chờ phân loại');
+  eq(byRef('9100000002').status, 'NEEDS_REVIEW', 'giao dịch thứ 2 cùng người nhận cũng chờ');
+  var sv = userSave(byRef('9100000001'), CAT['Ăn uống'], 'FAMILY');
+  eq(sv.auto_spread, 1, 'phân loại 1 giao dịch → tự gắn thêm 1 giao dịch đang chờ cùng người nhận');
+  var t2 = byRef('9100000002');
+  eq([t2.status, t2.category_id, t2.scope], ['AUTO', CAT['Ăn uống'], 'FAMILY'], 'giao dịch đang chờ được gắn Ăn uống, trạng thái Tự phân loại');
+  var lg2 = withLock(function () { return G.rows_('TransactionLogs').filter(function (l) { return l.entity_id === t2.id && l.action === 'UPDATE'; }); });
+  ok(lg2.length === 1 && lg2[0].reason.indexOf('Tự phân loại') === 0, 'có nhật ký tự phân loại');
+  var nrBefore = withLock(function () { return G.bootstrap_(H).needs_review; });
+
+  addMail(Object.assign({ date: '07:20 Thứ Sáu 11/12/2026', order: '9100000003', amount: '60,000 VND' }, BUN, { ben: 'BUN BO HUE  CÔ BA' }));
+  addMail({ date: '07:30 Thứ Sáu 11/12/2026', order: '9100000004', debit: '9335056407', remit: 'TO VAN BAO', credit: '888999', ben: 'Bun Bo Hue Co Ba', amount: '40,000 VND' });
+  run();
+  var t3 = byRef('9100000003'), t4 = byRef('9100000004');
+  eq([t3.status, t3.category_id, t3.scope], ['AUTO', CAT['Ăn uống'], 'FAMILY'], 'giao dịch mới trùng số tài khoản → tự gắn Ăn uống');
+  ok(t3.note.indexOf('Tự phân loại: Ăn uống') === 0, 'ghi chú nói rõ vì sao tự gắn');
+  eq([t4.status, t4.category_id], ['AUTO', CAT['Ăn uống']], 'khác số tài khoản nhưng trùng tên (không dấu, không phân biệt hoa thường) → tự gắn');
+  eq(withLock(function () { return G.bootstrap_(H).needs_review; }), nrBefore, 'giao dịch tự phân loại không tính vào "Cần phân loại"');
+
+  /* Người dùng đổi ý: lần gắn gần nhất được dùng; giao dịch đã xác nhận không bị sửa lại */
+  sv = userSave(byRef('9100000001'), CAT['Mua sắm'], 'PERSONAL');
+  eq(sv.auto_spread, 0, 'không còn giao dịch chờ → không gắn thêm');
+  eq(byRef('9100000003').category_id, CAT['Ăn uống'], 'giao dịch đã tự gắn trước đó không bị đổi theo');
+  addMail(Object.assign({ date: '08:00 Thứ Bảy 12/12/2026', order: '9100000005', amount: '70,000 VND' }, BUN));
+  run();
+  eq([byRef('9100000005').category_id, byRef('9100000005').scope], [CAT['Mua sắm'], 'PERSONAL'], 'dùng danh mục + phạm vi của lần xác nhận gần nhất');
+
+  /* Ưu tiên trùng số tài khoản hơn trùng tên */
+  var tn = byRef('9100000004');
+  userSave(tn, CAT['Giải trí'], 'FAMILY'); /* tên trùng, TK 888999, mới hơn */
+  addMail(Object.assign({ date: '08:10 Thứ Bảy 12/12/2026', order: '9100000006', amount: '20,000 VND' }, BUN));
+  run();
+  eq(byRef('9100000006').category_id, CAT['Mua sắm'], 'trùng số tài khoản được ưu tiên hơn trùng tên');
+
+  /* Chỉ học từ giao dịch đã xác nhận: xóa các giao dịch xác nhận → không đoán nữa (không học từ giao dịch tự gắn) */
+  var delIds = ['9100000001', '9100000004'].map(function (o) { return byRef(o).id; });
+  withLock(function () { delIds.forEach(function (id) { var t = G.byId_('Transactions', id); t.deleted = true; G.update_('Transactions', t); }); });
+  addMail(Object.assign({ date: '09:00 Chủ Nhật 13/12/2026', order: '9100000007', amount: '30,000 VND' }, BUN));
+  run();
+  eq([byRef('9100000007').status, byRef('9100000007').category_id], ['NEEDS_REVIEW', ''], 'không học từ giao dịch tự phân loại / đã xóa');
+
+  /* Danh mục bị ẩn thì không dùng để đoán */
+  userSave(byRef('9100000007'), CAT['Giải trí'], 'FAMILY');
+  withLock(function () { var c = G.byId_('Categories', CAT['Giải trí']); c.active = false; G.update_('Categories', c); });
+  addMail(Object.assign({ date: '09:10 Chủ Nhật 13/12/2026', order: '9100000008', amount: '31,000 VND' }, BUN));
+  run();
+  eq(byRef('9100000008').status, 'NEEDS_REVIEW', 'danh mục đã ẩn → không tự gắn');
+  withLock(function () { var c = G.byId_('Categories', CAT['Giải trí']); c.active = true; G.update_('Categories', c); });
+
+  /* Tài khoản chung (chưa biết ai chi): điền sẵn danh mục nhưng vẫn chờ phân loại */
+  withLock(function () {
+    G.insert_('Accounts', { id: 'ACC-T-J', name: 'VCB chung', type: 'BANK', owner: 'JOINT', bank: 'Vietcombank', account_no: '5550001', opening_balance: 1000000, active: true, sort: 30, note: '', created_at: '2026-12-11 10:00:00', updated_at: '2026-12-11 10:00:00' });
+  });
+  addMail({ date: '09:20 Chủ Nhật 13/12/2026', order: '9100000009', debit: '5550001', remit: 'CHUNG', credit: '777001', ben: 'BUN BO HUE CO BA', amount: '32,000 VND' });
+  run();
+  var tj = byRef('9100000009');
+  eq([tj.status, tj.category_id, tj.member_id], ['NEEDS_REVIEW', CAT['Giải trí'], ''], 'tài khoản chung: điền sẵn danh mục, vẫn chờ chọn người chi');
 
   sec('12. Số dư độc lập');
   var ss = G.SpreadsheetApp.openById(mock.PROPS.SS_ID);

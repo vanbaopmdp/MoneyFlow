@@ -169,8 +169,10 @@ function txAmountHtml(t) {
 function txRowHtml(t, withDate) {
   var tag = t.status === 'NEEDS_REVIEW' ? '<span class="tag warn">Cần phân loại</span>' : '';
   if (t.deleted) tag = '<span class="tag bad">Đã xóa</span>';
+  /* Nhãn Tự phân loại ở đầu dòng 2: tiêu đề giao dịch VCB thường dài, nhãn đặt sau tiêu đề sẽ bị cắt mất */
+  var auto = t.status === 'AUTO' && !t.deleted ? '<span class="tag auto">Tự phân loại</span>' : '';
   return '<button class="row" data-tx="' + esc(t.id) + '">' + txIcon(t) +
-    '<div class="mid"><div class="t1">' + esc(txTitle(t)) + tag + '</div><div class="t2">' + esc(txSub(t, withDate)) + '</div></div>' +
+    '<div class="mid"><div class="t1">' + esc(txTitle(t)) + tag + '</div><div class="t2">' + auto + esc(txSub(t, withDate)) + '</div></div>' +
     '<div class="end">' + txAmountHtml(t) + (t.type === 'TRANSFER' ? '<div class="t2">Nội bộ</div>' : '') + '</div></button>';
 }
 function bindTxRows(root, list) {
@@ -410,9 +412,9 @@ PAGES.budgets = {
   title: 'Ngân sách',
   render: function (main) {
     if (!S.budMonth) S.budMonth = todayStr().slice(0, 7);
-    topActions('<button class="iconbtn" id="bdAdd" aria-label="Thêm ngân sách">' + IC.plus + '</button>');
-    document.getElementById('bdAdd').onclick = function () { openBudgetForm(); };
-    main.innerHTML = '<div class="monthsw"><button class="iconbtn" id="bdPrev" aria-label="Tháng trước">' + IC.left + '</button><b id="bdM"></b><button class="iconbtn" id="bdNext" aria-label="Tháng sau">' + IC.right + '</button></div><div id="bdBody"></div>';
+    if (!S.budTab) S.budTab = 'limit';
+    main.innerHTML = '<div style="margin:0 0 12px">' + segHtml('btab', [['limit', 'Hạn mức tháng'], ['plan', 'Dự định mua']], S.budTab, 'lg') + '</div>' +
+      '<div class="monthsw"><button class="iconbtn" id="bdPrev" aria-label="Tháng trước">' + IC.left + '</button><b id="bdM"></b><button class="iconbtn" id="bdNext" aria-label="Tháng sau">' + IC.right + '</button></div><div id="bdBody"></div>';
     function shift(k) {
       var y = +S.budMonth.slice(0, 4), m = +S.budMonth.slice(5, 7) + k;
       while (m < 1) { m += 12; y--; } while (m > 12) { m -= 12; y++; }
@@ -420,6 +422,7 @@ PAGES.budgets = {
     }
     main.querySelector('#bdPrev').onclick = function () { shift(-1); };
     main.querySelector('#bdNext').onclick = function () { shift(1); };
+    bindSeg(main, 'btab', function (v) { S.budTab = v; loadBudgets(); });
     loadBudgets();
   }
 };
@@ -427,10 +430,13 @@ function loadBudgets(keep) {
   var body = document.getElementById('bdBody');
   if (!body) return;
   document.getElementById('bdM').textContent = monthText(S.budMonth);
+  if (S.budTab === 'plan') { loadPlans(keep); return; }
+  topActions('<button class="iconbtn" id="bdAdd" aria-label="Thêm ngân sách">' + IC.plus + '</button>');
+  document.getElementById('bdAdd').onclick = function () { openBudgetForm(); };
   var month = S.budMonth;
   if (keep && body.innerHTML) body.classList.add('refetch'); else regionLoading(body);
   api('budgetStatus', { month: month }).then(function (r) {
-    if (S.page !== 'budgets' || r.month !== S.budMonth) return;
+    if (S.page !== 'budgets' || S.budTab === 'plan' || r.month !== S.budMonth) return;
     body.classList.remove('refetch');
     if (!r.items.length) {
       body.innerHTML = '<div class="list"><div class="empty"><div class="big">🎯</div>Chưa có ngân sách nào.<br>Ngân sách áp dụng theo từng tháng và tự lặp lại mỗi tháng.<br><br><button class="btn" style="width:auto" id="bdFirst">Tạo ngân sách</button></div></div>';
@@ -451,6 +457,56 @@ function loadBudgets(keep) {
     body.querySelectorAll('[data-budoff]').forEach(function (x) { x.onclick = function () { openBudgetForm(x.getAttribute('data-budoff')); }; });
   }, function () { body.classList.remove('refetch'); });
 }
+
+/* ---------- Dự định mua (theo tháng) ---------- */
+function planLine(p) {
+  return (p.qty > 1 ? p.qty + ' × ' + group3(p.unit_price) + ' ₫ · ' : '') + catIcon(p.category_id) + ' ' + catName(p.category_id) + (p.member_id ? ' · ' + memberName(p.member_id) : '');
+}
+function planRowHtml(p) {
+  var t2 = p.bought ? 'Đã mua ' + dmy(p.tx.datetime.slice(0, 10)) + ' · ' + accountName(p.tx.account_id) : planLine(p);
+  return '<div class="row plan' + (p.bought ? ' done' : '') + '">' +
+    '<button class="pchk' + (p.bought ? ' on' : '') + '" data-pbuy="' + esc(p.id) + '" aria-label="' + (p.bought ? 'Đã mua' : 'Đánh dấu đã mua') + '">' + (p.bought ? IC.check : '') + '</button>' +
+    '<button class="pmid" data-pl="' + esc(p.id) + '"><div class="mid"><div class="t1">' + esc(p.name) + (p.tx_lost ? ' <span class="tag warn">Giao dịch đã xóa</span>' : '') + '</div><div class="t2">' + esc(t2) + '</div></div>' +
+    '<div class="end"><div class="amt">' + money(p.bought ? p.tx.amount : p.amount) + '</div>' + (p.bought && p.tx.amount !== p.amount ? '<div class="t2">Dự tính ' + group3(p.amount) + '</div>' : '') + '</div></button></div>';
+}
+function loadPlans(keep) {
+  var body = document.getElementById('bdBody');
+  if (!body) return;
+  topActions('<button class="iconbtn" id="plAdd" aria-label="Thêm món">' + IC.plus + '</button>');
+  document.getElementById('plAdd').onclick = function () { openPlanForm(); };
+  var month = S.budMonth;
+  if (keep && body.innerHTML) body.classList.add('refetch'); else regionLoading(body);
+  api('planList', { month: month }).then(function (r) {
+    if (S.page !== 'budgets' || S.budTab !== 'plan' || r.month !== S.budMonth) return;
+    body.classList.remove('refetch');
+    S.plans = r.items;
+    var copyBtn = r.prev_count ? '<button class="btn sec" id="plCopy" style="width:auto">Chép ' + r.prev_count + ' món từ ' + esc(monthText(r.prev_month).toLowerCase()) + '</button>' : '';
+    if (!r.items.length) {
+      body.innerHTML = '<div class="list"><div class="empty"><div class="big">🛒</div>Chưa có món nào dự định mua trong ' + esc(monthText(month).toLowerCase()) + '.<br>' +
+        'Mua xong, bấm vòng tròn để đánh dấu: app tự tạo giao dịch chi đúng danh mục.<br><br>' +
+        '<button class="btn" style="width:auto" id="plFirst">Thêm món</button>' + (copyBtn ? '<div style="margin-top:8px">' + copyBtn + '</div>' : '') + '</div></div>';
+      body.querySelector('#plFirst').onclick = function () { openPlanForm(); };
+    } else {
+      var t = r.totals, nb = r.items.filter(function (x) { return x.bought; }).length;
+      body.innerHTML = '<div class="card"><div class="kv"><span class="k">Dự tính cả tháng</span><span class="v amt">' + money(t.planned) + '</span></div>' +
+        '<div class="kv"><span class="k">Đã trả (' + nb + '/' + r.items.length + ' món)</span><span class="v amt">' + money(t.paid) + '</span></div>' +
+        '<div class="kv"><span class="k">Còn cần mua</span><span class="v amt b">' + money(t.left) + '</span></div></div>' +
+        '<div class="list">' + r.items.map(planRowHtml).join('') + '</div>' +
+        (copyBtn ? '<div class="center" style="margin:4px 0 12px">' + copyBtn + '</div>' : '') +
+        '<div class="hint" style="margin:0 4px">Món chưa mua vẫn ở lại tháng này. Bấm vòng tròn để đánh dấu đã mua; bấm vào món để sửa hoặc bỏ đánh dấu.</div>';
+    }
+    var cb = body.querySelector('#plCopy');
+    if (cb) cb.onclick = function () {
+      api('planCopyPrev', { month: month }, { block: true, label: 'Đang chép…' }).then(function (x) {
+        toast(x.copied ? 'Đã chép ' + x.copied + ' món' + (x.skipped ? ' (bỏ qua ' + x.skipped + ' món đã có)' : '') + '.' : 'Các món tháng trước đã có đủ ở tháng này.');
+        loadPlans(true);
+      });
+    };
+    body.querySelectorAll('[data-pbuy]').forEach(function (x) { x.onclick = function () { var p = planById(x.getAttribute('data-pbuy')); if (p) (p.bought ? openPlanDone(p) : openPlanBuy(p)); }; });
+    body.querySelectorAll('[data-pl]').forEach(function (x) { x.onclick = function () { var p = planById(x.getAttribute('data-pl')); if (p) (p.bought ? openPlanDone(p) : openPlanForm(p)); }; });
+  }, function () { body.classList.remove('refetch'); });
+}
+function planById(id) { return (S.plans || []).filter(function (p) { return p.id === id; })[0]; }
 
 /* ---------- Khác ---------- */
 PAGES.more = {
@@ -614,8 +670,8 @@ PAGES.trash = {
 };
 
 /* ---------- Nhật ký thay đổi ---------- */
-var LOG_ACTION = { CREATE: 'Tạo', UPDATE: 'Sửa', DELETE: 'Xóa', RESTORE: 'Khôi phục', ADJUST: 'Điều chỉnh số dư', PIN_SET: 'Đặt mã PIN', PIN_CHANGE: 'Đổi mã PIN', SEND_CODE: 'Gửi mã đặt PIN', BACKUP: 'Sao lưu dữ liệu' };
-var LOG_ENTITY = { TX: 'giao dịch', ACC: 'tài khoản', CAT: 'danh mục', BUD: 'ngân sách', MEM: 'thành viên', SET: 'cài đặt', SYS: '' };
+var LOG_ACTION = { BUY: 'Đánh dấu đã mua', UNBUY: 'Bỏ đánh dấu đã mua', COPY: 'Chép từ tháng trước', CREATE: 'Tạo', UPDATE: 'Sửa', DELETE: 'Xóa', RESTORE: 'Khôi phục', ADJUST: 'Điều chỉnh số dư', PIN_SET: 'Đặt mã PIN', PIN_CHANGE: 'Đổi mã PIN', SEND_CODE: 'Gửi mã đặt PIN', BACKUP: 'Sao lưu dữ liệu' };
+var LOG_ENTITY = { TX: 'giao dịch', ACC: 'tài khoản', CAT: 'danh mục', BUD: 'ngân sách', PLN: 'món dự định mua', MEM: 'thành viên', SET: 'cài đặt', SYS: '' };
 var FIELD_LABEL = {
   datetime: 'Ngày giờ', type: 'Loại', amount: 'Số tiền', category_id: 'Danh mục', scope: 'Phạm vi', member_id: 'Người thực hiện', account_id: 'Tài khoản', to_account_id: 'Tài khoản nhận',
   description: 'Nội dung', note: 'Ghi chú', status: 'Trạng thái', source: 'Nguồn', name: 'Tên', owner: 'Chủ sở hữu', bank: 'Ngân hàng/ví', account_no: 'Số tài khoản', opening_balance: 'Số dư ban đầu',

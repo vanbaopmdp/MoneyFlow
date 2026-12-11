@@ -191,7 +191,7 @@ var TYPE_LABEL = { INCOME: 'Thu nhập', EXPENSE: 'Chi tiêu', TRANSFER: 'Chuy�
 var ACC_TYPE = { CASH: 'Tiền mặt', BANK: 'Ngân hàng', EWALLET: 'Ví điện tử' };
 var ACC_ICON = { CASH: '💵', BANK: '🏦', EWALLET: '📱' };
 var SCOPE = { FAMILY: 'Gia đình', PERSONAL: 'Cá nhân' };
-var STATUS = { CONFIRMED: 'Đã xác nhận', NEEDS_REVIEW: 'Cần phân loại' };
+var STATUS = { CONFIRMED: 'Đã xác nhận', NEEDS_REVIEW: 'Cần phân loại', AUTO: 'Tự phân loại' };
 var SOURCE = { MANUAL: 'Nhập tay', VCB_NOTI: 'VCB thông báo', VCB_EMAIL: 'VCB email' };
 var ROLE = { WIFE: 'Vợ', HUSBAND: 'Chồng' };
 function membersSorted() {
@@ -207,6 +207,7 @@ var IC = {
   more: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>',
   back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
   chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',
   left: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
   right: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>',

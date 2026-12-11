@@ -350,6 +350,65 @@ function vcbCreateFee_(p, q, src, owner) {
   return true;
 }
 
+/* ---------- Tự phân loại theo người nhận ----------
+   Học từ chính các lần người dùng đã phân loại: người nhận (số tài khoản hoặc tên) đã từng được gắn danh mục nào
+   thì giao dịch mới tới người đó tự gắn danh mục đó (lần gắn gần nhất). Chỉ học từ giao dịch ĐÃ XÁC NHẬN,
+   không học từ giao dịch tự phân loại (để một lần đoán sai không tự lan ra). */
+function vcbPayeeOf_(p) {
+  var k = { acct: vcbDigits_(p.credit_account), name: vcbName_(p.beneficiary) };
+  return k.acct || k.name ? k : null;
+}
+/* {tx_id: người nhận} của mọi giao dịch được tạo hoặc ghép từ biên lai VCB. */
+function vcbPayees_() {
+  var m = {};
+  rows_('ImportQueue').forEach(function (q) {
+    if (!q.tx_id) return;
+    var p;
+    try { p = JSON.parse(q.parsed || '{}'); } catch (e) { return; }
+    var k = vcbPayeeOf_(p);
+    if (k) m[q.tx_id] = k;
+  });
+  return m;
+}
+function vcbSamePayee_(a, b) { return !!(a && b && ((a.acct && a.acct === b.acct) || (a.name && a.name === b.name))); }
+
+/* Danh mục đoán cho người nhận: ưu tiên trùng số tài khoản, rồi tới trùng tên; cùng mức thì lấy giao dịch mới nhất. */
+function vcbGuessCat_(payee, payees, exceptId) {
+  if (!payee) return null;
+  var best = null, bestAcct = false, bestCat = null;
+  rows_('Transactions').forEach(function (t) {
+    if (t.deleted || t.id === exceptId || t.type !== 'EXPENSE' || t.status !== 'CONFIRMED' || !t.category_id) return;
+    var k = payees[t.id];
+    if (!vcbSamePayee_(payee, k)) return;
+    var c = byId_('Categories', t.category_id);
+    if (!c || !c.active || c.kind !== 'EXPENSE') return;
+    var acct = !!(payee.acct && payee.acct === k.acct);
+    if (!best || (acct && !bestAcct) || (acct === bestAcct && String(t.datetime) > String(best.datetime))) { best = t; bestAcct = acct; bestCat = c; }
+  });
+  return best ? { category_id: best.category_id, scope: best.scope || 'FAMILY', cat_name: bestCat.name, from: best } : null;
+}
+
+/* Người dùng vừa xác nhận danh mục cho giao dịch t (từ biên lai VCB): gắn theo cho các giao dịch CÒN CHỜ phân loại
+   của cùng người nhận (chỉ giao dịch chi đang trống danh mục và đã biết người chi). Trả số giao dịch được gắn. */
+function vcbAutoSpread_(me, t) {
+  if (t.deleted || t.type !== 'EXPENSE' || !t.category_id) return 0;
+  var payees = vcbPayees_(), k = payees[t.id];
+  if (!k) return 0;
+  var n = 0, ts = now_();
+  rows_('Transactions').forEach(function (x) {
+    if (x.deleted || x.id === t.id || x.status !== 'NEEDS_REVIEW' || x.type !== 'EXPENSE' || x.category_id || !x.member_id) return;
+    if (!vcbSamePayee_(k, payees[x.id])) return;
+    var upd = clean_(x); upd._row = x._row;
+    upd.category_id = t.category_id; upd.scope = t.scope || 'FAMILY'; upd.status = 'AUTO';
+    upd.updated_by = me.id; upd.updated_at = ts; upd.rev = (Number(x.rev) || 0) + 1;
+    update_('Transactions', upd);
+    log_(me.id, 'UPDATE', 'TX', x.id, { category_id: ['', upd.category_id], scope: [x.scope, upd.scope], status: ['NEEDS_REVIEW', 'AUTO'] },
+      'Tự phân loại theo giao dịch ' + t.id + ' cùng người nhận');
+    n++;
+  });
+  return n;
+}
+
 /* Xử lý một dòng ImportQueue. Trả {kind: created|merged|dup|wait, fee: bool}. */
 function vcbProcessOne_(q, p, accounts, members) {
   var src = null, dno = vcbDigits_(p.debit_account);
@@ -396,6 +455,13 @@ function vcbProcessOne_(q, p, accounts, members) {
         t.description = 'Chuyển tiền: ' + (p.beneficiary || '?');
         if (dest && dest.member) {
           t.note = ('Có thể là chuyển khoản nội bộ cho ' + dest.member.name + ' (chưa xác định tài khoản nhận): sửa loại thành Chuyển khoản nội bộ và chọn tài khoản nhận. ' + t.note).slice(0, LIMITS.maxNote);
+        } else {
+          var guess = vcbGuessCat_(vcbPayeeOf_(p), vcbPayees_(), '');
+          if (guess) {
+            t.category_id = guess.category_id; t.scope = guess.scope;
+            t.status = t.member_id ? 'AUTO' : 'NEEDS_REVIEW'; /* chưa biết người chi thì vẫn chờ phân loại */
+            t.note = ('Tự phân loại: ' + guess.cat_name + ' (như giao dịch ngày ' + String(guess.from.datetime).slice(0, 10) + ' cùng người nhận). ' + t.note).slice(0, LIMITS.maxNote);
+          }
         }
       }
       t.description = t.description.slice(0, LIMITS.maxText);
