@@ -21,7 +21,7 @@ function ok(c, m) { if (c) pass++; else { failN++; console.log('  FAIL [' + sect
 function eq(a, b, m) { ok(JSON.stringify(a) === JSON.stringify(b), m + ' (nhận ' + JSON.stringify(a) + ', cần ' + JSON.stringify(b) + ')'); }
 function withLock(fn) { return G.withLock_(fn); }
 
-var BOX_H = 'vanbaopm01@gmail.com', BOX_W = 'amilygaming2001@gmail.com';
+var BOX_H = 'vanbaopmdp@gmail.com', BOX_W = 'amilygaming2001@gmail.com';
 
 /* ---------- Gmail giả: mỗi hộp thư có danh sách thư riêng ---------- */
 var MAILBOX = {};          /* box -> [{id, date(ms), body, html}] */

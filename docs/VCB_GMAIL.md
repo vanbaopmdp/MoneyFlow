@@ -6,7 +6,7 @@ Hai hộp thư được đọc **riêng, trực tiếp**, không chuyển tiếp
 
 | Hộp thư | Chủ |
 |---|---|
-| `vanbaopm01@gmail.com` | Chồng |
+| `vanbaopmdp@gmail.com` | Chồng |
 | `amilygaming2001@gmail.com` | Vợ |
 
 Danh sách này nằm ở `VCB_MAILBOXES` trong `projects/moneyflow/Config.gs`.
@@ -42,7 +42,7 @@ Có hai lúc app đọc mail:
 Trên máy có Node 18 trở lên, trong thư mục repo:
 
 ```
-GMAIL_CLIENT_ID=<client id> GMAIL_CLIENT_SECRET=<client secret> node tools/gmail-token.mjs vanbaopm01@gmail.com
+GMAIL_CLIENT_ID=<client id> GMAIL_CLIENT_SECRET=<client secret> node tools/gmail-token.mjs vanbaopmdp@gmail.com
 GMAIL_CLIENT_ID=<client id> GMAIL_CLIENT_SECRET=<client secret> node tools/gmail-token.mjs amilygaming2001@gmail.com
 ```
 
@@ -57,7 +57,7 @@ Mở project trên script.google.com → **Project Settings → Script Propertie
 |---|---|
 | `GMAIL_CLIENT_ID` | Client ID ở bước A |
 | `GMAIL_CLIENT_SECRET` | Client secret ở bước A |
-| `GMAIL_RT_vanbaopm01@gmail.com` | token của hộp thư Chồng (bước B) |
+| `GMAIL_RT_vanbaopmdp@gmail.com` | token của hộp thư Chồng (bước B) |
 | `GMAIL_RT_amilygaming2001@gmail.com` | token của hộp thư Vợ (bước B) |
 
 ### D. Cấp quyền mới cho script và kiểm tra

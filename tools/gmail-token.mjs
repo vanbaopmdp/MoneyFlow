@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /*
  * Cấp quyền ĐỌC (chỉ đọc) Gmail cho MỘT hộp thư và in ra refresh token để dán vào Script Properties của Apps Script.
- * Chạy 1 lần cho mỗi hộp thư, do CHÍNH CHỦ hộp thư đăng nhập (vanbaopm01@gmail.com, amilygaming2001@gmail.com).
+ * Chạy 1 lần cho mỗi hộp thư, do CHÍNH CHỦ hộp thư đăng nhập (vanbaopmdp@gmail.com, amilygaming2001@gmail.com).
  *
- *   GMAIL_CLIENT_ID=... GMAIL_CLIENT_SECRET=... node tools/gmail-token.mjs vanbaopm01@gmail.com
+ *   GMAIL_CLIENT_ID=... GMAIL_CLIENT_SECRET=... node tools/gmail-token.mjs vanbaopmdp@gmail.com
  *
  * Cách làm: mở link Google in ra → đăng nhập đúng hộp thư → Cho phép → script nhận mã ở http://127.0.0.1 và đổi lấy token.
  * Token không được ghi ra file; chỉ in ra màn hình. Xem docs/VCB_GMAIL.md.

@@ -12,7 +12,7 @@ var FAVICON_URL = 'https://raw.githubusercontent.com/vanbaopmdp/moneyflow/main/a
 
 /* Hai hộp thư Gmail được đọc RIÊNG (Gmail API, mỗi hộp thư một refresh token trong Script Properties).
    Xem docs/VCB_GMAIL.md. Thêm / đổi hộp thư ở đây rồi cấp quyền lại cho hộp thư đó. */
-var VCB_MAILBOXES = ['vanbaopm01@gmail.com', 'amilygaming2001@gmail.com'];
+var VCB_MAILBOXES = ['vanbaopmdp@gmail.com', 'amilygaming2001@gmail.com'];
 
 /* Hai thành viên được tạo sẵn khi chạy caiDat() (nếu chưa có email đó).
    bank_holder = tên người hưởng trên ngân hàng (in hoa, không dấu) – dùng ở giai đoạn 6

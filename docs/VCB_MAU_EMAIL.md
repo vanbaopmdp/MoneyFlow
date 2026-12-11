@@ -1,6 +1,6 @@
 # Mẫu email Vietcombank (dùng cho giai đoạn 6)
 
-Email thông báo ngân hàng nằm ở 2 hộp thư: Chồng (vanbaopm01@gmail.com) và Vợ (amilygaming2001@gmail.com).
+Email thông báo ngân hàng nằm ở 2 hộp thư: Chồng (vanbaopmdp@gmail.com) và Vợ (amilygaming2001@gmail.com).
 Apps Script chạy bằng tài khoản appdesktop nên không đọc trực tiếp bằng GmailApp được; app đọc riêng từng hộp thư bằng Gmail API
 sau khi chủ hộp thư cấp quyền chỉ đọc một lần. Cách làm: [VCB_GMAIL.md](VCB_GMAIL.md).
 
