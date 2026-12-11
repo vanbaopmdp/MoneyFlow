@@ -77,4 +77,18 @@ Lệnh `login` dùng redirect `http://localhost:8085`, nên cần thêm URI này
 
 - Script ID, Deployment ID không phải bí mật nhưng đừng đăng công khai nếu repo public.
 - Mã bí mật nhận dữ liệu VCB (giai đoạn 6) lưu trong **Script Properties** của GAS, không đặt trong GitHub hay trong code (xem SPEC mục 12).
-- Quyền (`oauthScopes`) và kiểu truy cập của web app (`executeAs`, `access`) sẽ chốt trong `appsscript.json` khi làm giai đoạn 2 và 6, vì ảnh hưởng đến cách kiểm tra email người gọi và cách nhận dữ liệu VCB.
+- Quyền (`oauthScopes`) sẽ chốt trong `appsscript.json` khi làm giai đoạn 2 và 6.
+
+## 8. Link công khai (đã chọn)
+
+Đã chọn mở link cho mọi người, không cần đăng nhập Google. Việc chặn người lạ sẽ do code trong trang xử lý (làm ở giai đoạn sau, chưa có ở thời điểm này). Cho tới khi đó, ai có link đều mở được trang.
+
+Cấu hình tương ứng trong `appsscript.json`:
+
+```json
+"webapp": { "executeAs": "USER_DEPLOYING", "access": "ANYONE_ANONYMOUS" }
+```
+
+Đặt ngay bằng tay trong GAS: Deploy → Manage deployments → biểu tượng bút chì → **Execute as: Me**, **Who has access: Anyone** → Deploy.
+
+Lưu ý: với kiểu này backend không đọc được email người gọi, nên cơ chế kiểm tra email ở mục 3 của `SPEC.md` cần được thay bằng cách khác khi làm giai đoạn 2. Chỉ nên đưa dữ liệu thật vào sau khi lớp bảo vệ trong trang đã chạy.
