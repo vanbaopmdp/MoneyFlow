@@ -23,7 +23,7 @@ Có hai lúc app đọc mail:
 - **Nút tải lại ở màn Tổng quan** (biểu tượng hai mũi tên xoay vòng): đọc email VCB từ **ngày 1 của tháng hiện tại** (giờ Việt Nam) ở cả 2 hộp thư,
   tạo hoặc ghép giao dịch từ biên lai mới, rồi tải lại số liệu. Bấm lại bao nhiêu lần cũng không trùng, không trừ tiền 2 lần.
   Nếu một hộp thư lỗi (hết quyền, chưa cấp quyền), thông báo nêu rõ hộp thư nào; hộp thư còn lại vẫn đọc bình thường.
-- **Trigger mỗi 10 phút** (`docMailVcb`): đọc 30 ngày gần nhất. Chỉ tự tạo giao dịch khi `Settings.vcb_auto_create = TRUE`.
+- **Trigger mỗi 10 phút** (`docMailVcb`): đọc từ **ngày 1 của tháng hiện tại** (riêng ngày 1 đọc thêm ngày cuối tháng trước, để mail đến trễ lúc giao tháng không bị sót). Chỉ tự tạo giao dịch khi `Settings.vcb_auto_create = TRUE`.
 
 ## Cài đặt một lần
 

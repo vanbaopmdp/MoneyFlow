@@ -13,15 +13,15 @@
  * Chống trùng: mỗi email chỉ ghi một lần (theo số lệnh giao dịch, nếu không đọc được thì theo mã thư Gmail kèm hộp thư).
  */
 var VCB_FROM = 'from:info.vietcombank.com.vn';
-var VCB_QUERY_RECENT = VCB_FROM + ' newer_than:30d';  /* trigger 10 phút: 30 ngày gần nhất */
 var VCB_MAX_MESSAGES = 300;                           /* tối đa mỗi hộp thư mỗi lần đọc */
 var VCB_RAW_MAX = 20000;
 var GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
-/* Trigger mỗi 10 phút, hoặc chạy tay trong trình soạn thảo: đọc email VCB 30 ngày gần nhất ở cả 2 hộp thư. */
+/* Trigger mỗi 10 phút, hoặc chạy tay trong trình soạn thảo: đọc email VCB từ ngày 1 của THÁNG HIỆN TẠI ở cả 2 hộp thư
+   (riêng ngày 1 đọc thêm ngày cuối tháng trước để không sót mail đến trễ lúc giao tháng). */
 function docMailVcb() {
   try {
-    var r = vcbSync_(VCB_QUERY_RECENT, String(getSetting_('vcb_auto_create')).toUpperCase() === 'TRUE');
+    var r = vcbSync_(vcbMonthQuery_(), String(getSetting_('vcb_auto_create')).toUpperCase() === 'TRUE');
     console.log(r.message);
     if (r.errors.length && !r.connected) throw new Error(r.errors.join(' | ')); /* không đọc được hộp thư nào: để lần chạy báo lỗi */
     if (r.errors.length) vcbWarn_(r.errors.join(' | '));                        /* một hộp thư hỏng: ghi ErrorLogs (giới hạn tần suất) */
@@ -33,7 +33,7 @@ function docMailVcb() {
   }
 }
 
-/* Nút tải lại ở Tổng quan: đọc email VCB từ ngày 1 của THÁNG HIỆN TẠI (giờ Việt Nam) ở cả 2 hộp thư,
+/* Nút tải lại ở Tổng quan: đọc email VCB từ ngày 1 của THÁNG HIỆN TẠI (giờ Việt Nam) ở cả 2 hộp thư (ngày 1 đọc thêm ngày cuối tháng trước),
    rồi tạo / ghép giao dịch từ các biên lai mới. Lỗi một hộp thư không chặn hộp thư kia. */
 function syncMail_() {
   var r = vcbSync_(vcbMonthQuery_(), true);
@@ -44,9 +44,21 @@ function syncMail_() {
   };
 }
 
-function vcbMonthQuery_() {
-  var first = Utilities.parseDate(Utilities.formatDate(new Date(), TZ, 'yyyy-MM') + '-01 00:00:00', TZ, 'yyyy-MM-dd HH:mm:ss');
-  return VCB_FROM + ' after:' + Math.floor(first.getTime() / 1000);
+/* Mốc bắt đầu đọc mail: 0h ngày 1 tháng hiện tại (giờ VN). Riêng ngày 1: lùi về 0h ngày cuối tháng trước,
+   để mail của giao dịch cuối tháng đến trễ (sau 0h) không bị sót. Đọc lại không sợ trùng (chống trùng theo số lệnh). */
+function vcbMonthStart_(now) {
+  now = now || new Date();
+  var first = Utilities.parseDate(Utilities.formatDate(now, TZ, 'yyyy-MM') + '-01 00:00:00', TZ, 'yyyy-MM-dd HH:mm:ss');
+  if (Utilities.formatDate(now, TZ, 'dd') === '01') first = new Date(first.getTime() - 86400000);
+  return first;
+}
+function vcbMonthQuery_(now) {
+  return VCB_FROM + ' after:' + Math.floor(vcbMonthStart_(now).getTime() / 1000);
+}
+/* "2026-12-02 17:31" → "02/12/2026 17:31" (chữ hiển thị; dữ liệu lưu trong Sheet vẫn yyyy-MM-dd để sắp xếp, lọc). */
+function vcbDmy_(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})(.*)$/.exec(String(s || ''));
+  return m ? m[3] + '/' + m[2] + '/' + m[1] + m[4] : String(s || '');
 }
 
 /* Đọc mail (ngoài khóa, chậm) → ghi ImportQueue và (nếu create) tạo giao dịch (trong khóa).
@@ -290,7 +302,7 @@ function vcbMoneyText_(n) { return String(Number(n) || 0).replace(/\B(?=(\d{3})+
 
 /* Tóm tắt đầy đủ biên lai, ghi vào ghi chú giao dịch. */
 function vcbSummary_(p) {
-  return 'VCB số lệnh ' + p.order + ' · ' + (p.datetime || '') +
+  return 'VCB số lệnh ' + p.order + ' · ' + vcbDmy_(p.datetime) +
     ' · Từ ' + (p.remitter || '?') + ' (TK ' + (p.debit_account || '?') + ')' +
     ' → ' + (p.beneficiary || '?') + ' (TK ' + (p.credit_account || '?') + (p.beneficiary_bank ? ', ' + p.beneficiary_bank : '') + ')' +
     ' · Số tiền ' + vcbMoneyText_(p.amount) + ' · Phí ' + vcbMoneyText_(p.fee) + (p.details ? ' · Nội dung: ' + p.details : '');
@@ -460,7 +472,7 @@ function vcbProcessOne_(q, p, accounts, members) {
           if (guess) {
             t.category_id = guess.category_id; t.scope = guess.scope;
             t.status = t.member_id ? 'AUTO' : 'NEEDS_REVIEW'; /* chưa biết người chi thì vẫn chờ phân loại */
-            t.note = ('Tự phân loại: ' + guess.cat_name + ' (như giao dịch ngày ' + String(guess.from.datetime).slice(0, 10) + ' cùng người nhận). ' + t.note).slice(0, LIMITS.maxNote);
+            t.note = ('Tự phân loại: ' + guess.cat_name + ' (như giao dịch ngày ' + vcbDmy_(String(guess.from.datetime).slice(0, 10)) + ' cùng người nhận). ' + t.note).slice(0, LIMITS.maxNote);
           }
         }
       }

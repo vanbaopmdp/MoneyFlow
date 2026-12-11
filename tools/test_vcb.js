@@ -82,6 +82,8 @@ try {
   ok(ta.datetime === '2026-12-02 17:31', 'giờ giao dịch lấy từ biên lai: ' + ta.datetime);
   ok(ta.note.indexOf('17327725862') >= 0 && ta.note.indexOf('CONG TY TNHH TRUYEN THONG SO') >= 0 && ta.note.indexOf('119003077198') >= 0 && ta.note.indexOf('Công Thương') >= 0 && ta.note.indexOf('9335056407') >= 0,
     'ghi chú có đủ số lệnh, tài khoản nguồn, nhận, người hưởng, ngân hàng');
+  ok(ta.note.indexOf('02/12/2026 17:31') >= 0 && ta.note.indexOf('2026-12-02') < 0, 'ngày trong ghi chú dạng dd/MM/yyyy: ' + ta.note.slice(0, 40));
+  ok(ta.datetime === '2026-12-02 17:31', 'dữ liệu lưu trong Sheet vẫn yyyy-MM-dd (để sắp xếp, lọc theo tháng)');
   ok(ta.raw.indexOf('Order Number') >= 0, 'lưu nội dung thư gốc vào raw');
   var bal = balances();
   eq([bal['ACC-T-H'], bal['ACC-T-W']], [10000000 - 305000, 5000000 - 28000], 'số dư trừ đúng từng tài khoản');
