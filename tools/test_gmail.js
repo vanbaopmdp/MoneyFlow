@@ -21,7 +21,7 @@ function ok(c, m) { if (c) pass++; else { failN++; console.log('  FAIL [' + sect
 function eq(a, b, m) { ok(JSON.stringify(a) === JSON.stringify(b), m + ' (nhận ' + JSON.stringify(a) + ', cần ' + JSON.stringify(b) + ')'); }
 function withLock(fn) { return G.withLock_(fn); }
 
-var BOX_H = 'vanbaopm01@gmail.com', BOX_W = 'amilygaming2001@gmail.com';
+var BOX_H = 'vanbaopmdp@gmail.com', BOX_W = 'amilygaming2001@gmail.com';
 
 /* ---------- Gmail giả: mỗi hộp thư có danh sách thư riêng ---------- */
 var MAILBOX = {};          /* box -> [{id, date(ms), body, html}] */
@@ -100,7 +100,7 @@ try {
   }
   acc('ACC-T-H', 'VCB của Chồng', H.id, '9335056407', 10000000);
   acc('ACC-T-W', 'VCB của Vợ', W.id, '1031364697', 5000000);
-  eq(G.VCB_MAILBOXES, [BOX_H, BOX_W], 'đọc đúng 2 hộp thư vanbaopm01 và amilygaming2001 (không còn appdesktop)');
+  eq(G.VCB_MAILBOXES, [BOX_H, BOX_W], 'đọc đúng 2 hộp thư vanbaopmdp và amilygaming2001 (không còn appdesktop)');
   eq(G.Utilities.formatDate(new G.Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd HH:mm'), '2026-12-11 13:00', 'đồng hồ giả lập đặt đúng');
 
   sec('1. Chưa cấu hình: báo lỗi thân thiện, không gọi Gmail, không làm hỏng app');

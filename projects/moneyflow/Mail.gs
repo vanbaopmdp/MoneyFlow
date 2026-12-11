@@ -1,7 +1,7 @@
 /**
  * Giai đoạn 6 – phần ĐỌC email thông báo Vietcombank (VCBDigibank@info.vietcombank.com.vn).
  *
- * Đọc RIÊNG từng hộp thư (VCB_MAILBOXES: vanbaopm01@gmail.com và amilygaming2001@gmail.com) bằng Gmail API.
+ * Đọc RIÊNG từng hộp thư (VCB_MAILBOXES: vanbaopmdp@gmail.com và amilygaming2001@gmail.com) bằng Gmail API.
  * Apps Script chỉ có GmailApp cho hộp thư của chủ script, nên mỗi hộp thư được cấp quyền đọc (gmail.readonly)
  * một lần, lưu refresh token trong Script Properties (xem docs/VCB_GMAIL.md):
  *   GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET   OAuth client dùng chung
