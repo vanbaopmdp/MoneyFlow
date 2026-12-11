@@ -3,8 +3,7 @@
   "projects": {
     "moneyflow": {
       "scriptId": "1MPfsB2ARBclpeB-f0qR-CziwI7ie-W9KIxdPjO5aiI8eYhOA3NlY4gtc",
-      "deploymentId": "AKfycbwxGo8K9C1qKxg9oNUfvHrRHa6h1y-87QR4FqYJjRT7tWSvyY5I9l6OFlXsuJnS5rcn",
-      "webAppUrl": "https://script.google.com/macros/s/AKfycbwxGo8K9C1qKxg9oNUfvHrRHa6h1y-87QR4FqYJjRT7tWSvyY5I9l6OFlXsuJnS5rcn/exec"
+      "deploymentId": ""
     }
   }
 }

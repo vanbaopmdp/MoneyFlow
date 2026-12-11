@@ -277,7 +277,14 @@ async function deploy(p) {
 
   const id = dep.deploymentId || deploymentId;
   const entry = (dep.entryPoints || []).find((e) => e.entryPointType === "WEB_APP");
-  const url = entry?.webApp?.url || `https://script.google.com/macros/s/${id}/exec`;
+  if (!entry?.webApp?.url) {
+    die(
+      `[${p.name}] Deployment ${id} không phải web app (không có URL). ` +
+        `Kiểm tra projects/${p.name}/appsscript.json có mục "webapp" (executeAs, access). ` +
+        `Nếu deployment này đã tạo sai kiểu, vào GAS > Deploy > Manage deployments để lưu trữ nó, xóa deploymentId trong ${PROJECTS_FILE} rồi chạy lại.`
+    );
+  }
+  const url = entry.webApp.url;
   console.log(`[${p.name}] URL web app: ${url}`);
 
   console.log(`::notice title=${p.name} web app::${url}`);
