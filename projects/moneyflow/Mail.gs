@@ -112,23 +112,28 @@ function vcbStripHtml_(html) {
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 }
 
+/* Mỗi nhãn nhận cả dạng tiếng Việt ("Số tiền"), cả dạng tiếng Anh ("Amount") và dạng ghép "VI / EN".
+   Email gốc ghi nhãn VI và EN ở 2 dòng liền nhau, giá trị nằm cuối dòng EN; thư chuyển tiếp của Gmail
+   còn bọc nhãn trong dấu * (đã được bỏ trước khi so khớp). */
 var VCB_LABELS = [
-  ['datetime', /^ngay,?\s*gio\s*giao\s*dich(\s*\/\s*trans\.?\s*date,?\s*time)?/],
-  ['order', /^so\s*lenh\s*giao\s*dich(\s*\/\s*order\s*number)?/],
-  ['debit_account', /^tai\s*khoan\s*nguon(\s*\/\s*debit\s*account)?/],
-  ['remitter', /^ten\s*nguoi\s*chuyen\s*tien(\s*\/\s*remitter'?s?\s*name)?/],
-  ['credit_account', /^tai\s*khoan\s*nguoi\s*huong(\s*\/\s*credit\s*account)?/],
-  ['beneficiary', /^ten\s*nguoi\s*huong(\s*\/\s*beneficiary\s*name)?/],
-  ['beneficiary_bank', /^ten\s*ngan\s*hang\s*huong(\s*\/\s*beneficiary\s*bank\s*name)?/],
-  ['fee', /^so\s*tien\s*phi(\s*\/\s*charge\s*amount)?/],
-  ['amount', /^so\s*tien(?!\s*phi)(\s*\/\s*amount)?/],
-  ['details', /^noi\s*dung\s*chuyen\s*tien(\s*\/\s*details\s*of\s*payment)?/]
+  ['datetime', /^(?:ngay,?\s*gio\s*giao\s*dich(?:\s*\/\s*trans\.?\s*date,?\s*time)?|trans\.?\s*date,?\s*time)/],
+  ['order', /^(?:so\s*lenh\s*giao\s*dich(?:\s*\/\s*order\s*number)?|order\s*number)/],
+  ['debit_account', /^(?:tai\s*khoan\s*nguon(?:\s*\/\s*debit\s*account)?|debit\s*account)/],
+  ['remitter', /^(?:ten\s*nguoi\s*chuyen\s*tien(?:\s*\/\s*remitter\S?s?\s*name)?|remitter\S?s?\s*name)/],
+  ['credit_account', /^(?:tai\s*khoan\s*nguoi\s*huong(?:\s*\/\s*credit\s*account)?|credit\s*account)/],
+  ['beneficiary', /^(?:ten\s*nguoi\s*huong(?:\s*\/\s*beneficiary\s*name)?|beneficiary\s*name)/],
+  ['beneficiary_bank', /^(?:ten\s*ngan\s*hang\s*huong(?:\s*\/\s*beneficiary\s*bank\s*name)?|beneficiary\s*bank\s*name)/],
+  ['fee', /^(?:(?:exclude|include)?\s*so\s*tien\s*phi(?:\s*\/\s*charge\s*amount)?|charge\s*amount(?:\s*net\s*income\s*vat)?)/],
+  ['amount', /^(?:so\s*tien(?!\s*phi)(?:\s*\/\s*amount)?|amount)/],
+  ['details', /^(?:noi\s*dung\s*chuyen\s*tien(?:\s*\/\s*details\s*of\s*payment)?|details\s*of\s*payment)/]
 ];
 
 /* Trả về { datetime, order, debit_account, remitter, credit_account, beneficiary,
    beneficiary_bank, amount (số nguyên VND), fee (số nguyên VND), details }. Trường không thấy thì bỏ trống. */
 function parseVcb_(text) {
-  var lines = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.replace(/\u00a0/g, ' ').trim(); })
+  /* B\u1ecf d\u1ea5u * (Gmail b\u1ecdc nh\u00e3n in \u0111\u1eadm) v\u00e0 ph\u1ea7n <...> (Gmail t\u1ef1 th\u00eam li\u00ean k\u1ebft s\u1ed1 \u0111i\u1ec7n tho\u1ea1i sau d\u00e3y s\u1ed1). */
+  var lines = String(text || '').replace(/\r/g, '').replace(/<[^>\n]*>/g, '').replace(/\*/g, '').split('\n')
+    .map(function (l) { return l.replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').trim(); })
     .filter(function (l) { return l.length > 0; });
   var raw = {};
   for (var i = 0; i < lines.length; i++) {
@@ -140,7 +145,8 @@ function parseVcb_(text) {
       if (!m) continue;
       var rest = lines[i].slice(m[0].length).replace(/^[\s:\-\u2013|\t]+/, '');
       if (!rest && i + 1 < lines.length && !vcbIsLabel_(lines[i + 1])) rest = lines[i + 1];
-      raw[key] = rest;
+      /* Nhãn VI đứng riêng một dòng, dòng kế là nhãn EN mang giá trị: để trống, dòng EN sẽ gán giá trị. */
+      if (rest) raw[key] = rest;
       break;
     }
   }
