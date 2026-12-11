@@ -82,6 +82,8 @@ jobs:
           GAS_REFRESH_TOKEN: ${{ secrets.GAS_REFRESH_TOKEN }}
           COMMIT_MSG: ${{ github.event.head_commit.message }}
           SHA: ${{ github.sha }}
+          # Chưa có deploymentId trong projects.json thì tự tạo deployment mới (lần sau tự tìm lại đúng bản đó, URL không đổi).
+          GAS_ALLOW_NEW_DEPLOYMENT: "1"
         # Mô tả = dòng đầu của mô tả commit (chạy tay thì "chạy tay <mã commit>")
         run: |
           first="$(printf '%s\n' "$COMMIT_MSG" | head -n 1)"
