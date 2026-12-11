@@ -9,7 +9,8 @@
  *
  * Chống trùng: mỗi email chỉ ghi một lần (theo số lệnh giao dịch, nếu không đọc được thì theo mã thư Gmail).
  */
-var VCB_QUERY = 'from:info.vietcombank.com.vn newer_than:30d';
+/* Không dùng "from:" vì thư chuyển tiếp tay có người gửi là Gmail của vợ/chồng; địa chỉ VCB vẫn nằm trong nội dung thư. */
+var VCB_QUERY = 'info.vietcombank.com.vn newer_than:30d';
 var VCB_MAX_THREADS = 50;
 var VCB_RAW_MAX = 20000;
 
