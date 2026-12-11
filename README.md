@@ -5,6 +5,7 @@ Web App quản lý tài chính gia đình cho 2 thành viên (Vợ và Chồng),
 - Đặc tả nghiệp vụ: [docs/SPEC.md](docs/SPEC.md)
 - Cấu trúc dữ liệu: [docs/DATABASE.md](docs/DATABASE.md)
 - Mẫu email Vietcombank (giai đoạn 6): [docs/VCB_MAU_EMAIL.md](docs/VCB_MAU_EMAIL.md)
+- Hướng dẫn triển khai lên Google Apps Script và gửi mail kết quả: [docs/TRIEN_KHAI.md](docs/TRIEN_KHAI.md)
 
 ## Thư mục
 
